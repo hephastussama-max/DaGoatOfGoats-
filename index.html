@@ -125,7 +125,7 @@ html[data-theme=light]{background:#eefaf7}
       <label class="field"><svg viewBox="0 0 16 16"><circle cx="8" cy="4.6" r="3.4"/><path d="M1.5 15c0-3.8 2.8-5.7 6.5-5.7s6.5 1.9 6.5 5.7z"/></svg><input id="u" placeholder="Sino ka yot?" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Sino ka yot?"></label>
       <label class="field"><svg viewBox="0 0 16 16"><path d="M4 7V5a4 4 0 018 0v2h1v8H3V7zm2 0h4V5a2 2 0 00-4 0z"/></svg><input id="p" type="password" placeholder="Password" autocomplete="current-password" aria-label="Password">
         <button type="button" class="eye" id="eye" aria-label="Show password"><svg viewBox="0 0 16 16"><path d="M8 3C4.5 3 1.8 5.4 .8 8c1 2.6 3.7 5 7.2 5s6.2-2.4 7.2-5C14.2 5.4 11.5 3 8 3zm0 8a3 3 0 110-6 3 3 0 010 6zm0-4.5a1.5 1.5 0 100 3 1.5 1.5 0 000-3z"/></svg></button></label>
-      <label class="row"><input type="checkbox"> Remember me</label>
+      <label class="row"><input type="checkbox" id="rem" checked> Remember me</label>
       <button class="go" id="go" type="button">Log in</button>
       <p id="msg" role="status"></p>
     </form>
@@ -337,12 +337,12 @@ function submitIt(){
   if(!allowed(un.value)){msg.textContent='';explode();return}
   if(p.value.trim()!==PASS){msg.textContent='Wrong password. Try again.';login.classList.remove('shake');void login.offsetWidth;login.classList.add('shake');
     setTimeout(function(){login.classList.remove('shake')},450);return}
-  msg.textContent='';who=un.value.trim().toLowerCase();track('login');setAccess(un.value);showView('cats');swap(login,pick);
+  msg.textContent='';who=un.value.trim().toLowerCase();memIn(who,document.getElementById('rem').checked);track('login');setAccess(un.value);showView('cats');swap(login,pick);showResume();
 }
 document.getElementById('f').addEventListener('submit',function(e){e.preventDefault()});
 document.getElementById('go').addEventListener('click',submitIt);
 [un,p].forEach(function(el){el.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();submitIt()}})});
-document.getElementById('back').addEventListener('click',function(){un.value='';p.value='';swap(pick,login);setAccess('')});
+document.getElementById('back').addEventListener('click',function(){un.value='';p.value='';memOut();swap(pick,login);setAccess('')});
 var DEC_OTP='FUTUREPTRPS';
 function otpReset(){var i=document.getElementById('otpI'),m=document.getElementById('otpM');i.value='';m.textContent='Need of OTP, please contact master to generate key'}
 function otpCheck(){var i=document.getElementById('otpI'),m=document.getElementById('otpM');
@@ -369,6 +369,25 @@ document.addEventListener('keydown',function(e){if(!document.getElementById('pin
 function showView(v){pinReset();otpReset();['cats','brv','pbk','dec','pin','otp'].forEach(function(id){document.getElementById(id).hidden=id!==v})}
 document.querySelectorAll('[data-go]').forEach(function(b){b.addEventListener('click',function(){showView(b.getAttribute('data-go'))})});
 document.getElementById('back').addEventListener('click',function(){showView('cats')});
+/* Memory: stay signed in on this device for 30 days, keep each person's progress separate, and offer "continue where you left off". */
+var MEM_DAYS=30;
+function memLS(){try{return window.localStorage}catch(e){return null}}
+function memKey(s){var h=0;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return h}
+function memIn(e,keep){who=e;window.ptWho=e;var s=memLS();if(!s)return;
+  try{if(keep)s.setItem('pt-who',JSON.stringify({e:e,t:Date.now(),k:memKey(PASS)}));else s.removeItem('pt-who');
+    /* progress saved before this update belongs to the first person who signs in on this device */
+    if(!s.getItem('pt-legacy-owner'))s.setItem('pt-legacy-owner',e)}catch(x){}
+  try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(x){}}
+function memOut(){who='';window.ptWho='';var s=memLS();try{if(s)s.removeItem('pt-who')}catch(x){}var r=document.getElementById('tResume');if(r)r.remove()}
+function memSaved(){var s=memLS();try{var r=JSON.parse(s&&s.getItem('pt-who')||'null');
+  if(r&&r.e&&r.k===memKey(PASS)&&Date.now()-r.t<MEM_DAYS*864e5&&allowed(r.e))return r.e}catch(x){}return ''}
+function showResume(){var old=document.getElementById('tResume');if(old)old.remove();var s=memLS();if(!s||!who)return;
+  var id='';try{id=s.getItem('u:'+who+'|pt-last')||''}catch(x){}if(!id)return;
+  var src=document.querySelector('#brv [data-hub="'+id+'"],#pbk [data-hub="'+id+'"]');if(!src)return;
+  var cat=document.getElementById(src.closest('#brv')?'tBrv':'tPbk');if(cat&&cat.hidden)return;
+  var t=src.cloneNode(true);t.id='tResume';var sm=t.querySelector('small');if(sm)sm.textContent='Continue where you left off';
+  var box=document.querySelector('#cats .tiles');box.insertBefore(t,box.firstChild)}
+(function(){var e=memSaved();if(!e)return;un.value=e;memIn(e,true);track('login','remembered');setAccess(e);showView('cats');login.hidden=true;pick.hidden=false;showResume()})();
 })();
 </script>
 <script>
@@ -392,6 +411,11 @@ function mkNS(p,fb){fb=fb||[];var mem={};function ls(){try{return window.localSt
   removeItem:function(k){try{var s=ls();if(s){s.removeItem(p+k);fb.forEach(function(f){s.removeItem(f+k)})}}catch(e){}delete mem[k]},
   clear:function(){try{var s=ls();if(s){var ps=[p].concat(fb);Object.keys(s).filter(function(k){return ps.some(function(q){return k.indexOf(q)===0})}).forEach(function(k){s.removeItem(k)})}}catch(e){}mem={}}}}
 var GROUPS={};
+/* Each signed-in person gets their own progress. The person who owns this device's older progress keeps reading it. */
+function userNS(base,fbs){var u=window.ptWho||'';if(!u)return mkNS(base,fbs);var own=false;
+  try{own=localStorage.getItem('pt-legacy-owner')===u}catch(e){}
+  return mkNS('u:'+u+'|'+base,own?[base].concat(fbs):[])}
+function markLast(id){var u=window.ptWho||'';if(!u)return;try{localStorage.setItem('u:'+u+'|pt-last',id)}catch(e){}}
 var FB={br:['grp-grp-br::','hub-br45::','hub-br67::'],pb:['grp-grp-pb::','hub-pb12::','hub-pb45::']};
 function hubURL(id){var el=document.getElementById('hub-'+id);return el?URL.createObjectURL(new Blob([__dm(unpack(el.textContent))],{type:'text/html'})):null}
 function closeHub(){if(!cur)return;cur.w.remove();cur.urls.forEach(function(u){try{URL.revokeObjectURL(u)}catch(e){}});cur=null;document.documentElement.style.overflow=''}
@@ -401,7 +425,7 @@ function openHub(id){
   if(window.ptTrack)window.ptTrack('open',id);
   if(GROUPS[id])return openGroup(id);
   var url=hubURL(id);if(!url)return;
-  closeHub();window.__PTLS=mkNS('hub-'+id+'::',FB[id]||[]);
+  closeHub();window.__PTLS=userNS('hub-'+id+'::',FB[id]||[]);markLast(id);
   var w=document.createElement('div');w.id='hubwrap';
   var f=document.createElement('iframe');f.src=url;f.setAttribute('allow','autoplay; fullscreen');f.title='Reviewer';
   var b=mkBack(),ld=mkLoader();
@@ -413,7 +437,7 @@ function openHub(id){
 function openGroup(gid){
   var tabs=GROUPS[gid];closeHub();
   /* one shared storage namespace for the group; older per-hub progress is still read from the old namespaces */
-  window.__PTLS=mkNS('grp-'+gid+'::',tabs.map(function(t){return 'hub-'+t[0]+'::'}));
+  window.__PTLS=userNS('grp-'+gid+'::',tabs.map(function(t){return 'hub-'+t[0]+'::'}));markLast(gid);
   var w=document.createElement('div');w.id='hubwrap';w.className='grp';
   var bar=document.createElement('div');bar.id='hubtabs';bar.setAttribute('role','tablist');
   var ld=mkLoader(),b=mkBack(),urls=[],frames=[],btns=[],slow=null;
