@@ -68,6 +68,16 @@ a.tile:focus-visible{outline:3px solid var(--aqua);outline-offset:3px}
 .tile svg{flex:none;width:18px;height:18px;fill:var(--peach)}
 .back{display:block;margin:20px auto 0;background:none;border:0;color:var(--soft);font:inherit;font-size:13.5px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .back:hover{color:var(--cream)}
+.news{margin-top:18px;border-radius:16px;background:var(--field);border:1px solid var(--edge);font-size:13.5px;text-align:left}
+.news summary{cursor:pointer;padding:10px 14px;font-weight:600;list-style:none;display:flex;align-items:center;gap:8px}
+.news summary::-webkit-details-marker{display:none}
+.news summary::after{content:'';margin-left:auto;width:6px;height:6px;border-right:2px solid var(--soft);border-bottom:2px solid var(--soft);transform:translateY(-2px) rotate(45deg);transition:transform .2s}
+.news[open] summary::after{transform:translateY(2px) rotate(-135deg)}
+.news .dot{display:none;font-size:11px;font-weight:700;padding:1px 8px;border-radius:99px;background:var(--pink);color:#06222a}
+.news.unseen .dot{display:inline-block}
+.news ul{margin:0;padding:0 16px 12px 32px;color:var(--soft);line-height:1.45}
+.news li{margin:6px 0}
+.news li b{color:inherit;font-weight:600;filter:brightness(1.25)}
 .lbl{margin:18px 0 -8px;text-align:center;color:var(--soft);font-size:14px}
 button.tile{font:inherit;text-align:left;cursor:pointer;width:100%}
 button.tile:hover{transform:translateY(-3px);border-color:var(--peach);background:rgba(255,243,230,.12);box-shadow:0 12px 32px rgba(46,196,182,.28)}
@@ -132,7 +142,13 @@ html[data-theme=light]{background:#eefaf7}
   </div>
   <div class="card wide" id="pick" hidden>
     <h1>Pick your poison</h1>
-    <div id="cats"><div class="tiles">
+    <div id="cats"><details class="news" id="news"><summary>What's new <span class="dot">New</span></summary><ul>
+      <li><b>All Book Reviews in one place.</b> Book Reviews 1 to 7 are now together in the Book review tab.</li>
+      <li><b>Stay signed in.</b> Keep "Remember me" ticked and you won't need to log in again on this device for 30 days. Tap Log out to switch accounts.</li>
+      <li><b>Your progress is yours.</b> Everyone gets their own progress, even when sharing a phone or laptop.</li>
+      <li><b>Pick up on any device.</b> Your progress follows your email, so you can start on your phone and continue on your laptop.</li>
+      <li><b>Continue where you left off.</b> A tile at the top takes you straight back to the last reviewer you used.</li>
+    </ul></details><div class="tiles">
       <button type="button" class="tile" id="tBrv" data-go="brv"><span class="orb" style="--a:#d1fff7;--b:#2ec4b6;--c:#0b5c63"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.6c2.6-1.3 5.6-1.3 9 .5 3.4-1.8 6.4-1.8 9-.5V19c-2.6-1.3-5.6-1.3-9 .5-3.4-1.8-6.4-1.8-9-.5z"/><path d="M12 6.1v13.4"/></svg></span><span class="t"><b>Book review</b><small>Choose your BP</small></span><svg viewBox="0 0 16 16"><path d="M6 3l5 5-5 5-1.2-1.2L8.6 8 4.8 4.2z"/></svg></button>
       <button type="button" class="tile" id="tPbk" data-go="pbk"><span class="orb" style="--a:#dbeafe;--b:#4f8ff0;--c:#1e3a8a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4.5V9H8"/><path d="M12 7.5V12l3 2"/></svg></span><span class="t"><b>Past book</b><small>Choose your BP</small></span><svg viewBox="0 0 16 16"><path d="M6 3l5 5-5 5-1.2-1.2L8.6 8 4.8 4.2z"/></svg></button>
       <button type="button" class="tile" id="tDec" data-go="pin"><span class="orb" style="--a:#ffe4d6;--b:#ff8a5c;--c:#b4432a"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="m9 14.6 2 2 4-4"/></svg></span><span class="t"><b>🔒 December takers</b><small>🔒 Locked · enter code to unlock</small></span><svg viewBox="0 0 16 16"><path d="M6 3l5 5-5 5-1.2-1.2L8.6 8 4.8 4.2z"/></svg></button>
@@ -423,7 +439,12 @@ window.ptSync=sync;
 function memOut(){sync.push(true);who='';window.ptWho='';var s=memLS();try{if(s)s.removeItem('pt-who')}catch(x){}var r=document.getElementById('tResume');if(r)r.remove()}
 function memSaved(){var s=memLS();try{var r=JSON.parse(s&&s.getItem('pt-who')||'null');
   if(r&&r.e&&r.k===memKey(PASS)&&Date.now()-r.t<MEM_DAYS*864e5&&allowed(r.e))return r.e}catch(x){}return ''}
-function showResume(){var old=document.getElementById('tResume');if(old)old.remove();var s=memLS();if(!s||!who)return;
+/* "What's new": opens by itself the first time each person sees this version, then stays folded. Bump NEWS_V when adding news. */
+var NEWS_V='2026-12-02';
+function newsPaint(){var n=document.getElementById('news'),s=memLS();if(!n||!who||n.getAttribute('data-for')===who)return;n.setAttribute('data-for',who);
+  var seen='';try{seen=s.getItem('u:'+who+'|pt-news')||''}catch(x){}var fresh=seen!==NEWS_V;n.classList.toggle('unseen',fresh);n.open=fresh;
+  if(fresh){try{s.setItem('u:'+who+'|pt-news',NEWS_V)}catch(x){}sync.touch('pt-news')}}
+function showResume(){newsPaint();var old=document.getElementById('tResume');if(old)old.remove();var s=memLS();if(!s||!who)return;
   var id='';try{id=s.getItem('u:'+who+'|pt-last')||''}catch(x){}if(!id)return;
   var src=document.querySelector('#brv [data-hub="'+id+'"],#pbk [data-hub="'+id+'"]');if(!src)return;
   var cat=document.getElementById(src.closest('#brv')?'tBrv':'tPbk');if(cat&&cat.hidden)return;
