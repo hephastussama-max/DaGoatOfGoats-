@@ -143,6 +143,7 @@ html[data-theme=light]{background:#eefaf7}
   <div class="card wide" id="pick" hidden>
     <h1>Pick your poison</h1>
     <div id="cats"><details class="news" id="news"><summary>What's new <span class="dot">New</span></summary><ul>
+      <li><b>Works offline.</b> Once you've opened the site with internet, it opens even without internet. Your progress uploads when you're back online.</li>
       <li><b>All Book Reviews in one place.</b> Book Reviews 1 to 7 are now together in the Book review tab.</li>
       <li><b>Stay signed in.</b> Keep "Remember me" ticked and you won't need to log in again on this device for 30 days. Tap Log out to switch accounts.</li>
       <li><b>Your progress is yours.</b> Everyone gets their own progress, even when sharing a phone or laptop.</li>
@@ -348,6 +349,9 @@ function track(ev,detail){try{
   if(window.goatcounter&&window.goatcounter.count)window.goatcounter.count({path:ev+(detail?'-'+detail:''),title:ev,event:true});
 }catch(e){}}
 window.ptTrack=track;
+/* Offline mode: sw.js keeps a copy of the site on the device so it still opens without internet. */
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
+  addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})})}
 function submitIt(){
   if(busy)return;
   if(!un.value.trim()||!p.value){msg.textContent='Enter your name and password.';return}
@@ -450,11 +454,13 @@ var presence=(function(){var iv=null;
   window.addEventListener('pagehide',function(){if(who)send('bye',true)});
   return{start:start,ping:function(){send('ping')},bye:function(){send('bye',true);stop()}}})();
 window.ptPresence=presence;
+/* Back online after studying offline: upload saved progress and resume online tracking. */
+window.addEventListener('online',function(){if(who){sync.pull();presence.start()}});
 function memOut(){sync.push(true);presence.bye();who='';window.ptWho='';var s=memLS();try{if(s)s.removeItem('pt-who')}catch(x){}var r=document.getElementById('tResume');if(r)r.remove()}
 function memSaved(){var s=memLS();try{var r=JSON.parse(s&&s.getItem('pt-who')||'null');
   if(r&&r.e&&r.k===memKey(PASS)&&Date.now()-r.t<MEM_DAYS*864e5&&allowed(r.e))return r.e}catch(x){}return ''}
 /* "What's new": opens by itself the first time each person sees this version, then stays folded. Bump NEWS_V when adding news. */
-var NEWS_V='2026-12-02';
+var NEWS_V='2026-12-02-offline';
 function newsPaint(){var n=document.getElementById('news'),s=memLS();if(!n||!who||n.getAttribute('data-for')===who)return;n.setAttribute('data-for',who);
   var seen='';try{seen=s.getItem('u:'+who+'|pt-news')||''}catch(x){}var fresh=seen!==NEWS_V;n.classList.toggle('unseen',fresh);n.open=fresh;
   if(fresh){try{s.setItem('u:'+who+'|pt-news',NEWS_V)}catch(x){}sync.touch('pt-news')}}
