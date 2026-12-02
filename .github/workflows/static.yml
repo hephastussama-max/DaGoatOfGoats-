@@ -34,7 +34,8 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+        # v4 matches deploy-pages@v5 below; v3 sometimes left the deploy step unable to find the upload
+        uses: actions/upload-pages-artifact@v4
         with:
           # Upload entire repository
           path: '.'
