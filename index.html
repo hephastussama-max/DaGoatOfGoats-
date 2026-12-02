@@ -323,7 +323,8 @@ function explode(){
   },2000);
 }
 /* Usage tracking. gc = GoatCounter site code (visitor counts); sheet = Google Apps Script web app URL (login log). Leave '' to switch either off. */
-var TRACK={gc:'',sheet:'https://script.google.com/macros/s/AKfycbz0GBDQR3ewWMBcI0PTUy-g41JetJU9NiSN-brchQHqD1j-eZVSDD3qC2sr8mYmbjI/exec'},who='';
+var TRACK={gc:'',sheet:'https://script.google.com/macros/s/AKfycbz0GBDQR3ewWMBcI0PTUy-g41JetJU9NiSN-brchQHqD1j-eZVSDD3qC2sr8mYmbjI/exec',
+  sync:'https://script.google.com/macros/s/AKfycbz0GBDQR3ewWMBcI0PTUy-g41JetJU9NiSN-brchQHqD1j-eZVSDD3qC2sr8mYmbjI/exec'},who='';
 if(TRACK.gc){var gcs=document.createElement('script');gcs.async=true;gcs.src='https://gc.zgo.at/count.js';gcs.setAttribute('data-goatcounter','https://'+TRACK.gc+'.goatcounter.com/count');document.head.appendChild(gcs)}
 function track(ev,detail){try{
   if(TRACK.sheet){var d=JSON.stringify({email:who,event:ev,detail:detail||'',site:location.host+location.pathname,device:navigator.userAgent.slice(0,160)});
@@ -376,9 +377,50 @@ function memKey(s){var h=0;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0
 function memIn(e,keep){who=e;window.ptWho=e;var s=memLS();if(!s)return;
   try{if(keep)s.setItem('pt-who',JSON.stringify({e:e,t:Date.now(),k:memKey(PASS)}));else s.removeItem('pt-who');
     /* progress saved before this update belongs to the first person who signs in on this device */
-    if(!s.getItem('pt-legacy-owner'))s.setItem('pt-legacy-owner',e)}catch(x){}
-  try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(x){}}
-function memOut(){who='';window.ptWho='';var s=memLS();try{if(s)s.removeItem('pt-who')}catch(x){}var r=document.getElementById('tResume');if(r)r.remove()}
+    if(!s.getItem('pt-legacy-owner'))s.setItem('pt-legacy-owner',e);
+    var P='u:'+e+'|';
+    if(s.getItem('pt-legacy-owner')===e&&!s.getItem(P+'pt-migrated')){
+      Object.keys(s).filter(function(k){return /^(hub|grp)-/.test(k)&&s.getItem(P+k)===null}).forEach(function(k){s.setItem(P+k,s.getItem(k))});
+      s.setItem(P+'pt-migrated','1')}}catch(x){}
+  try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(x){}
+  sync.pull()}
+/* Progress sync: each person's saved progress is copied to the Google Sheet and brought back on any device they sign in on.
+   Every saved item carries the time it changed; when two copies differ, the newer one wins. */
+var sync=(function(){
+  var SKIP={'pt-meta':1,'pt-dirty':1,'pt-migrated':1},timer=null,pulling=null,waiters=[];
+  function P(){return 'u:'+who+'|'}
+  function rd(k,d){var s=memLS();try{return JSON.parse(s.getItem(P()+k)||'null')||d}catch(x){return d}}
+  function wr(k,v){var s=memLS();try{s.setItem(P()+k,JSON.stringify(v))}catch(x){}}
+  function touch(k){if(!who||!TRACK.sync||SKIP[k])return;var m=rd('pt-meta',{}),d=rd('pt-dirty',{});m[k]=Date.now();d[k]=1;wr('pt-meta',m);wr('pt-dirty',d);
+    /* the study timer saves every second, so upload at most every 30 seconds (and right away when the page is hidden or closed) */
+    if(!timer)timer=setTimeout(function(){timer=null;push()},30000)}
+  function payload(){var s=memLS(),m=rd('pt-meta',{}),d=rd('pt-dirty',{}),items={},n=0;
+    Object.keys(d).forEach(function(k){var v=null;try{v=s.getItem(P()+k)}catch(x){}items[k]={v:v,t:m[k]||Date.now()};n++});
+    return n?{kind:'sync',email:who,items:items}:null}
+  function push(beacon){clearTimeout(timer);timer=null;if(!who||!TRACK.sync)return;var b=payload();if(!b)return;var body=JSON.stringify(b),sent=Object.keys(b.items),e=who;
+    function done(){var p='u:'+e+'|',s=memLS();try{var d=JSON.parse(s.getItem(p+'pt-dirty')||'{}'),m=JSON.parse(s.getItem(p+'pt-meta')||'{}');
+      sent.forEach(function(k){if(b.items[k].t>=(m[k]||0))delete d[k]});s.setItem(p+'pt-dirty',JSON.stringify(d))}catch(x){}}
+    if(beacon&&navigator.sendBeacon&&body.length<60000){if(navigator.sendBeacon(TRACK.sync,new Blob([body],{type:'text/plain'})))done();return}
+    fetch(TRACK.sync,{method:'POST',mode:'no-cors',body:body}).then(done,function(){})}
+  function finish(){pulling=null;var w=waiters;waiters=[];w.forEach(function(f){f()})}
+  function pull(){if(!who||!TRACK.sync)return;if(pulling)return;var e=who,s=memLS();if(!s)return;
+    var t0=setTimeout(finish,6000);
+    pulling=fetch(TRACK.sync+'?email='+encodeURIComponent(e)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(res){
+      if(who!==e)return;var items=(res&&res.items)||{},m=rd('pt-meta',{}),d=rd('pt-dirty',{}),p=P();
+      Object.keys(items).forEach(function(k){var it=items[k];if(SKIP[k]||!it||typeof it.t!=='number')return;
+        if(it.t>(m[k]||0)){try{if(it.v===null)s.removeItem(p+k);else s.setItem(p+k,it.v)}catch(x){}m[k]=it.t;delete d[k]}});
+      /* anything only this device has (or has newer) goes up to the sheet */
+      Object.keys(s).forEach(function(full){if(full.indexOf(p)!==0)return;var k=full.slice(p.length);if(SKIP[k])return;
+        if(!m[k])m[k]=1;if(!items[k]||items[k].t<m[k])d[k]=1});
+      wr('pt-meta',m);wr('pt-dirty',d);showResume();push()}).catch(function(){}).then(function(){clearTimeout(t0);finish()});
+  }
+  /* Opening a reviewer waits (up to 6 seconds) for the latest progress to arrive first. */
+  function wait(f){if(!pulling)return false;waiters.push(f);return true}
+  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden')push(true);else if(!document.getElementById('hubwrap'))pull()});
+  window.addEventListener('pagehide',function(){push(true)});
+  return{touch:touch,push:push,pull:pull,wait:wait}})();
+window.ptSync=sync;
+function memOut(){sync.push(true);who='';window.ptWho='';var s=memLS();try{if(s)s.removeItem('pt-who')}catch(x){}var r=document.getElementById('tResume');if(r)r.remove()}
 function memSaved(){var s=memLS();try{var r=JSON.parse(s&&s.getItem('pt-who')||'null');
   if(r&&r.e&&r.k===memKey(PASS)&&Date.now()-r.t<MEM_DAYS*864e5&&allowed(r.e))return r.e}catch(x){}return ''}
 function showResume(){var old=document.getElementById('tResume');if(old)old.remove();var s=memLS();if(!s||!who)return;
@@ -412,16 +454,27 @@ function mkNS(p,fb){fb=fb||[];var mem={};function ls(){try{return window.localSt
   clear:function(){try{var s=ls();if(s){var ps=[p].concat(fb);Object.keys(s).filter(function(k){return ps.some(function(q){return k.indexOf(q)===0})}).forEach(function(k){s.removeItem(k)})}}catch(e){}mem={}}}}
 var GROUPS={};
 /* Each signed-in person gets their own progress. The person who owns this device's older progress keeps reading it. */
-function userNS(base,fbs){var u=window.ptWho||'';if(!u)return mkNS(base,fbs);var own=false;
+function userNS(base,fbs){var u=window.ptWho||'';if(!u)return mkNS(base,fbs);var own=false,P='u:'+u+'|';
   try{own=localStorage.getItem('pt-legacy-owner')===u}catch(e){}
-  return mkNS('u:'+u+'|'+base,own?[base].concat(fbs):[])}
-function markLast(id){var u=window.ptWho||'';if(!u)return;try{localStorage.setItem('u:'+u+'|pt-last',id)}catch(e){}}
+  var n=mkNS(P+base,fbs.map(function(f){return P+f}).concat(own?[base].concat(fbs):[])),all=[base].concat(fbs);
+  function T(k){if(window.ptSync)window.ptSync.touch(k)}
+  /* every save or delete is reported to the sync, so it reaches the person's other devices */
+  return{getItem:n.getItem,
+    setItem:function(k,v){n.setItem(k,v);T(base+k)},
+    removeItem:function(k){n.removeItem(k);all.forEach(function(p){T(p+k)})},
+    clear:function(){var ks=[];try{Object.keys(localStorage).forEach(function(f){all.forEach(function(p){if(f.indexOf(P+p)===0)ks.push(f.slice(P.length))})})}catch(e){}
+      n.clear();ks.forEach(T)}}}
+var syncLd=null;
+function markLast(id){var u=window.ptWho||'';if(!u)return;try{localStorage.setItem('u:'+u+'|pt-last',id)}catch(e){}if(window.ptSync)window.ptSync.touch('pt-last')}
 var FB={br:['grp-grp-br::','hub-br45::','hub-br67::'],pb:['grp-grp-pb::','hub-pb12::','hub-pb45::']};
 function hubURL(id){var el=document.getElementById('hub-'+id);return el?URL.createObjectURL(new Blob([__dm(unpack(el.textContent))],{type:'text/html'})):null}
-function closeHub(){if(!cur)return;cur.w.remove();cur.urls.forEach(function(u){try{URL.revokeObjectURL(u)}catch(e){}});cur=null;document.documentElement.style.overflow=''}
+function closeHub(){if(!cur)return;if(window.ptSync)window.ptSync.push();cur.w.remove();cur.urls.forEach(function(u){try{URL.revokeObjectURL(u)}catch(e){}});cur=null;document.documentElement.style.overflow=''}
 function mkLoader(){var ld=document.createElement('div');ld.id='hubload';ld.innerHTML='<div class="spin"></div><div>Opening reviewer… this can take a few seconds</div>';return ld}
 function mkBack(){var b=document.createElement('button');b.id='hubback';b.type='button';b.textContent='\u2039 Back';b.addEventListener('click',function(){if(pushed){history.back()}else closeHub()});return b}
 function openHub(id){
+  if(window.ptSync&&window.ptSync.wait(function(){openHub(id)})){if(!syncLd){syncLd=mkLoader();syncLd.style.cssText='position:fixed;top:0;z-index:2147483000';
+    syncLd.lastChild.textContent='Getting your latest progress…';document.body.appendChild(syncLd)}return}
+  if(syncLd){syncLd.remove();syncLd=null}
   if(window.ptTrack)window.ptTrack('open',id);
   if(GROUPS[id])return openGroup(id);
   var url=hubURL(id);if(!url)return;
