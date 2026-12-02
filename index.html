@@ -322,13 +322,22 @@ function explode(){
     login.classList.add('pop');setTimeout(function(){login.classList.remove('pop');busy=false;un.focus()},700);
   },2000);
 }
+/* Usage tracking. gc = GoatCounter site code (visitor counts); sheet = Google Apps Script web app URL (login log). Leave '' to switch either off. */
+var TRACK={gc:'',sheet:'https://script.google.com/macros/s/AKfycbz0GBDQR3ewWMBcI0PTUy-g41JetJU9NiSN-brchQHqD1j-eZVSDD3qC2sr8mYmbjI/exec'},who='';
+if(TRACK.gc){var gcs=document.createElement('script');gcs.async=true;gcs.src='https://gc.zgo.at/count.js';gcs.setAttribute('data-goatcounter','https://'+TRACK.gc+'.goatcounter.com/count');document.head.appendChild(gcs)}
+function track(ev,detail){try{
+  if(TRACK.sheet){var d=JSON.stringify({email:who,event:ev,detail:detail||'',site:location.host+location.pathname,device:navigator.userAgent.slice(0,160)});
+    if(navigator.sendBeacon)navigator.sendBeacon(TRACK.sheet,new Blob([d],{type:'text/plain'}));else fetch(TRACK.sheet,{method:'POST',mode:'no-cors',body:d})}
+  if(window.goatcounter&&window.goatcounter.count)window.goatcounter.count({path:ev+(detail?'-'+detail:''),title:ev,event:true});
+}catch(e){}}
+window.ptTrack=track;
 function submitIt(){
   if(busy)return;
   if(!un.value.trim()||!p.value){msg.textContent='Enter your name and password.';return}
   if(!allowed(un.value)){msg.textContent='';explode();return}
   if(p.value.trim()!==PASS){msg.textContent='Wrong password. Try again.';login.classList.remove('shake');void login.offsetWidth;login.classList.add('shake');
     setTimeout(function(){login.classList.remove('shake')},450);return}
-  msg.textContent='';setAccess(un.value);showView('cats');swap(login,pick);
+  msg.textContent='';who=un.value.trim().toLowerCase();track('login');setAccess(un.value);showView('cats');swap(login,pick);
 }
 document.getElementById('f').addEventListener('submit',function(e){e.preventDefault()});
 document.getElementById('go').addEventListener('click',submitIt);
@@ -337,7 +346,7 @@ document.getElementById('back').addEventListener('click',function(){un.value='';
 var DEC_OTP='FUTUREPTRPS';
 function otpReset(){var i=document.getElementById('otpI'),m=document.getElementById('otpM');i.value='';m.textContent='Need of OTP, please contact master to generate key'}
 function otpCheck(){var i=document.getElementById('otpI'),m=document.getElementById('otpM');
-  if(i.value.replace(/\s+/g,'').toUpperCase()===DEC_OTP){otpReset();showView('dec')}
+  if(i.value.replace(/\s+/g,'').toUpperCase()===DEC_OTP){otpReset();track('december-unlock');showView('dec')}
   else{m.textContent='Invalid OTP. Please contact master to generate key.';var c=i.parentNode;c.classList.remove('shake');void c.offsetWidth;c.classList.add('shake');setTimeout(function(){c.classList.remove('shake')},450)}}
 document.getElementById('otpGo').addEventListener('click',otpCheck);
 document.getElementById('otpI').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();otpCheck()}});
@@ -389,6 +398,7 @@ function closeHub(){if(!cur)return;cur.w.remove();cur.urls.forEach(function(u){t
 function mkLoader(){var ld=document.createElement('div');ld.id='hubload';ld.innerHTML='<div class="spin"></div><div>Opening reviewer… this can take a few seconds</div>';return ld}
 function mkBack(){var b=document.createElement('button');b.id='hubback';b.type='button';b.textContent='\u2039 Back';b.addEventListener('click',function(){if(pushed){history.back()}else closeHub()});return b}
 function openHub(id){
+  if(window.ptTrack)window.ptTrack('open',id);
   if(GROUPS[id])return openGroup(id);
   var url=hubURL(id);if(!url)return;
   closeHub();window.__PTLS=mkNS('hub-'+id+'::',FB[id]||[]);
