@@ -399,7 +399,7 @@ function memIn(e,keep){who=e;window.ptWho=e;var s=memLS();if(!s)return;
       Object.keys(s).filter(function(k){return /^(hub|grp)-/.test(k)&&s.getItem(P+k)===null}).forEach(function(k){s.setItem(P+k,s.getItem(k))});
       s.setItem(P+'pt-migrated','1')}}catch(x){}
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(x){}
-  sync.pull()}
+  sync.pull();presence.start()}
 /* Progress sync: each person's saved progress is copied to the Google Sheet and brought back on any device they sign in on.
    Every saved item carries the time it changed; when two copies differ, the newer one wins. */
 var sync=(function(){
@@ -436,7 +436,21 @@ var sync=(function(){
   window.addEventListener('pagehide',function(){push(true)});
   return{touch:touch,push:push,pull:pull,wait:wait}})();
 window.ptSync=sync;
-function memOut(){sync.push(true);who='';window.ptWho='';var s=memLS();try{if(s)s.removeItem('pt-who')}catch(x){}var r=document.getElementById('tResume');if(r)r.remove()}
+/* Online tracking: while the site is open and in view it checks in every 2 minutes, and says "bye" when closed or hidden.
+   The Google Sheet turns these into "who's online now" and "how long they were on". */
+var presence=(function(){var iv=null;
+  function where(){return (document.getElementById('hubwrap')&&window.ptWhere)||'Main menu'}
+  function dev(){var u=navigator.userAgent;return /iPhone|iPad/.test(u)?'iPhone/iPad':/Android/.test(u)?'Android':/Macintosh/.test(u)?'Mac':/Windows/.test(u)?'Windows':'Other'}
+  function send(kind,beacon){if(!who||!TRACK.sheet)return;var b=JSON.stringify({kind:kind,email:who,where:where(),device:dev()});
+    try{if(beacon&&navigator.sendBeacon&&navigator.sendBeacon(TRACK.sheet,new Blob([b],{type:'text/plain'})))return;
+      fetch(TRACK.sheet,{method:'POST',mode:'no-cors',body:b}).catch(function(){})}catch(x){}}
+  function stop(){if(iv){clearInterval(iv);iv=null}}
+  function start(){stop();if(!who)return;send('ping');iv=setInterval(function(){if(document.visibilityState==='visible')send('ping')},120000)}
+  document.addEventListener('visibilitychange',function(){if(!who)return;if(document.visibilityState==='hidden'){send('bye',true);stop()}else start()});
+  window.addEventListener('pagehide',function(){if(who)send('bye',true)});
+  return{start:start,ping:function(){send('ping')},bye:function(){send('bye',true);stop()}}})();
+window.ptPresence=presence;
+function memOut(){sync.push(true);presence.bye();who='';window.ptWho='';var s=memLS();try{if(s)s.removeItem('pt-who')}catch(x){}var r=document.getElementById('tResume');if(r)r.remove()}
 function memSaved(){var s=memLS();try{var r=JSON.parse(s&&s.getItem('pt-who')||'null');
   if(r&&r.e&&r.k===memKey(PASS)&&Date.now()-r.t<MEM_DAYS*864e5&&allowed(r.e))return r.e}catch(x){}return ''}
 /* "What's new": opens by itself the first time each person sees this version, then stays folded. Bump NEWS_V when adding news. */
@@ -489,7 +503,7 @@ var syncLd=null;
 function markLast(id){var u=window.ptWho||'';if(!u)return;try{localStorage.setItem('u:'+u+'|pt-last',id)}catch(e){}if(window.ptSync)window.ptSync.touch('pt-last')}
 var FB={br:['grp-grp-br::','hub-br45::','hub-br67::'],pb:['grp-grp-pb::','hub-pb12::','hub-pb45::']};
 function hubURL(id){var el=document.getElementById('hub-'+id);return el?URL.createObjectURL(new Blob([__dm(unpack(el.textContent))],{type:'text/html'})):null}
-function closeHub(){if(!cur)return;if(window.ptSync)window.ptSync.push();cur.w.remove();cur.urls.forEach(function(u){try{URL.revokeObjectURL(u)}catch(e){}});cur=null;document.documentElement.style.overflow=''}
+function closeHub(){if(!cur)return;if(window.ptSync)window.ptSync.push();window.ptWhere='';setTimeout(function(){if(window.ptPresence)window.ptPresence.ping()},0);cur.w.remove();cur.urls.forEach(function(u){try{URL.revokeObjectURL(u)}catch(e){}});cur=null;document.documentElement.style.overflow=''}
 function mkLoader(){var ld=document.createElement('div');ld.id='hubload';ld.innerHTML='<div class="spin"></div><div>Opening reviewer… this can take a few seconds</div>';return ld}
 function mkBack(){var b=document.createElement('button');b.id='hubback';b.type='button';b.textContent='\u2039 Back';b.addEventListener('click',function(){if(pushed){history.back()}else closeHub()});return b}
 function openHub(id){
@@ -497,6 +511,7 @@ function openHub(id){
     syncLd.lastChild.textContent='Getting your latest progress…';document.body.appendChild(syncLd)}return}
   if(syncLd){syncLd.remove();syncLd=null}
   if(window.ptTrack)window.ptTrack('open',id);
+  var tb=document.querySelector('[data-hub="'+id+'"] .t b');window.ptWhere=tb?tb.textContent.trim():id;
   if(GROUPS[id])return openGroup(id);
   var url=hubURL(id);if(!url)return;
   closeHub();window.__PTLS=userNS('hub-'+id+'::',FB[id]||[]);markLast(id);
@@ -507,6 +522,7 @@ function openHub(id){
   f.addEventListener('load',function(){clearTimeout(slow);ld.classList.add('gone');setTimeout(function(){ld.remove()},400)});
   w.appendChild(f);w.appendChild(ld);w.appendChild(b);w.appendChild(mkTheme());document.body.appendChild(w);document.documentElement.style.overflow='hidden';
   cur={w:w,urls:[url]};pushed=false;try{history.pushState({hub:id},'');pushed=true}catch(e){}
+  if(window.ptPresence)window.ptPresence.ping();
 }
 function openGroup(gid){
   var tabs=GROUPS[gid];closeHub();
