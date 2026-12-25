@@ -1,6 +1,6 @@
 /* Offline mode for the review site.
    After someone opens the site once with internet, a copy is kept on their device so it opens without internet.
-   - The page: try the internet first so updates arrive; if there's no internet (or it takes over 6 seconds),
+   - The page: try the internet first so updates arrive; if there's no internet (or no answer within 6 seconds),
      open the saved copy and keep downloading the new one in the background for next time.
    - Fonts: use the saved copy, refresh it in the background.
    - Login log, progress sync and online tracking (script.google.com) always go to the internet and are never saved.
@@ -37,8 +37,9 @@ self.addEventListener('fetch', (e) => {
 async function page(req, e) {
   const cache = await caches.open(CACHE);
   const saved = await cache.match(PAGE_KEY);
-  const fromNet = fetch(req).then(async (res) => {
-    if (res.ok && res.type === 'basic') await cache.put(PAGE_KEY, res.clone());
+  const fromNet = fetch(req).then((res) => {
+    // Save in the background. Waiting here for the whole download made slower connections show the old page.
+    if (res.ok && res.type === 'basic') e.waitUntil(cache.put(PAGE_KEY, res.clone()).catch(() => {}));
     return res;
   });
   e.waitUntil(fromNet.catch(() => {}));
@@ -46,7 +47,7 @@ async function page(req, e) {
   const timeout = new Promise((resolve) => setTimeout(() => resolve(null), PAGE_TIMEOUT_MS));
   try {
     const res = await Promise.race([fromNet, timeout]);
-    return res || saved; // slow internet: open the saved copy now, the new one finishes saving in the background
+    return res || saved; // no answer yet: open the saved copy now, the new one finishes saving in the background
   } catch (err) {
     return saved; // no internet
   }
