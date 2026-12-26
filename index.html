@@ -516,7 +516,18 @@ var presence=window.ptPresence=(function(){
     who='',asked=false,iv=null,used=0,idle=false,sentAt=0,mem={};
   function get(k){if(mem[k])return mem[k];try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}}
   function set(k,v){try{if(v)localStorage.setItem(k,JSON.stringify(v));else localStorage.removeItem(k);delete mem[k]}catch(e){mem[k]=v}}
-  function dev(){var u=navigator.userAgent;return /iPhone|iPad/.test(u)?'iPhone/iPad':/Android/.test(u)?'Android':/Macintosh/.test(u)?(navigator.maxTouchPoints>1?'iPhone/iPad':'Mac'):/Windows/.test(u)?'Windows':'Other'}
+  function dev(){var u=navigator.userAgent;return /iPhone/.test(u)?'iPhone':/iPad/.test(u)?'iPad':/Android/.test(u)?'Android':/Macintosh/.test(u)?(navigator.maxTouchPoints>1?'iPad':'Mac'):/Windows/.test(u)?'Windows':'Other'}
+  /* What the device itself looks like: screen|processor threads|graphics chip|Android model. The same in every browser on it, so another browser,
+     private mode or a home screen icon is not a second device. Values that a browser hides or changes on purpose stay empty and are not compared. */
+  var model='',ready=Promise.resolve(),looks='';
+  try{ready=navigator.userAgentData.getHighEntropyValues(['model']).then(function(v){model=v.model||''},function(){})}catch(e){}
+  function look(){if(!looks)try{var u=navigator.userAgent,cores='',gpu='',g,x,k=dev(),wide=document.documentElement.clientWidth,s=[screen.width,screen.height].sort(function(a,b){return a-b});
+    /* Brave and Safari's private mode report a made-up screen; on an iPhone or iPad it then differs from the width of the page */
+    if(navigator.brave||k==='Mac'&&!/Chrome\//.test(u)||/^iP/.test(k)&&s.indexOf(wide)<0)s=[];
+    if(!/Firefox/.test(u)&&!navigator.brave&&/Chrome\//.test(u)){cores=navigator.hardwareConcurrency||'';
+      try{g=document.createElement('canvas').getContext('webgl');x=g.getExtension('WEBGL_debug_renderer_info');gpu=String(g.getParameter(x.UNMASKED_RENDERER_WEBGL)).replace(/[^\w .,()+-]/g,' ').slice(0,120);g.getExtension('WEBGL_lose_context').loseContext()}catch(e){}}
+    looks=s.join('x')+'|'+cores+'|'+gpu}catch(e){return ''}
+    return looks+'|'+model.replace(/\|/g,' ')}
   function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,10)}
   /* this device's own ID, the same on both sites. Empty when the browser cannot save it; the sheet then doesn't count the device */
   function id(){var d=get(DEV);if(!d){d=uid();set(DEV,d)}return mem[DEV]?'':d}
@@ -524,7 +535,7 @@ var presence=window.ptPresence=(function(){
     if(beacon&&navigator.sendBeacon&&navigator.sendBeacon(TRACK.sheet,new Blob([b],{type:'text/plain'})))return Promise.resolve();
     return fetch(TRACK.sheet,{method:'POST',mode:'no-cors',body:b})}catch(e){return Promise.reject(e)}}
   /* age and ago are lengths, not clock times, so a wrong clock on the device doesn't matter */
-  function report(v,on,beacon){var t=Date.now();return post({kind:'visit',email:v.e,id:v.id,n:v.n,ms:v.ms,age:t-v.start,ago:t-v.last,on:on,where:v.w,device:dev(),dev:id(),site:location.pathname},beacon)}
+  function report(v,on,beacon){var t=Date.now();return post({kind:'visit',email:v.e,id:v.id,n:v.n,ms:v.ms,age:t-v.start,ago:t-v.last,on:on,where:v.w,device:dev(),dev:id(),look:look(),site:location.pathname},beacon)}
   function send(on,beacon){var v=get(NOW);if(!who||!v)return;v.n++;v.w=window.ptWhere||'Main menu';set(NOW,v);sentAt=Date.now();report(v,on,beacon).catch(function(){})}
   /* finished visits wait here until the sheet has them, so studying offline still counts */
   function retire(){var v=get(NOW);if(!v)return;v.n++;set(DUE,(get(DUE)||[]).concat(v).slice(-50));set(NOW,null)}
@@ -552,28 +563,23 @@ var presence=window.ptPresence=(function(){
   function enter(e,typed){who=e;if(document.visibilityState==='visible')run(typed);else if(typed)begin(true)}
   /* The sheet script decides (allowDevice). Without an answer (no internet, Google is down) the person gets in, and the question is
      asked again when the internet is back. A late "no" still logs them out. */
-  function ask(e,yes,no){asked=false;fetch(TRACK.sheet,{method:'POST',body:JSON.stringify({kind:'device',email:e,dev:id(),device:dev()})})
-    .then(function(r){return r.json()}).then(function(r){asked=true;if(r.ok===false)no(r.devices||[]);else yes()},yes)}
-  function kick(e,kinds){if(who!==e)return;var h=document.getElementById('hubback');if(h)h.click();document.getElementById('back').click();deny(e,kinds)}
-  function check(){var e=who;ask(e,function(){},function(k){kick(e,k)})}
+  function ask(e,yes,no){asked=false;ready.then(function(){return fetch(TRACK.sheet,{method:'POST',body:JSON.stringify({kind:'device',email:e,dev:id(),look:look(),device:dev()})})})
+    .then(function(r){return r.json()}).then(function(r){asked=true;if(r.ok===false)no();else yes()},yes)}
+  function kick(e){if(who!==e)return;var h=document.getElementById('hubback');if(h)h.click();document.getElementById('back').click();deny()}
+  function check(){var e=who;ask(e,function(){},function(){kick(e)})}
   function gate(e,yes,no){var inside=false,t=setTimeout(go,8000);function go(){if(inside)return;inside=true;clearTimeout(t);yes()}
-    ask(e,go,function(k){clearTimeout(t);if(inside)kick(e,k);else{no();deny(e,k)}})}
-  function deny(name,kinds){var o=document.createElement('div');o.id='pt-deny';o.setAttribute('role','alertdialog');o.setAttribute('aria-modal','true');o.setAttribute('aria-labelledby','pt-deny-h');o.setAttribute('aria-describedby','pt-deny-p');
-    o.innerHTML='<style>#pt-deny{position:fixed;inset:0;z-index:2147483600;display:flex;padding:16px;overflow:auto;background:rgba(3,22,27,.82);font:400 15px/1.5 "DM Sans",system-ui,sans-serif;color:#0b2f36}'+
-      '#pt-deny .n{margin:auto;width:100%;max-width:430px;box-sizing:border-box;padding:22px 24px 24px;background:#fffaf0;border-radius:6px;border-top:12px solid #2ec4b6;box-shadow:0 30px 70px rgba(0,0,0,.5);animation:ptd-in .28s cubic-bezier(.2,.8,.2,1)}'+
-      '#pt-deny .m{display:flex;justify-content:space-between;gap:16px;margin:0 0 16px;padding-bottom:10px;border-bottom:1px solid #d9cfb8;font-size:13px;color:#4d656a}#pt-deny .m span{overflow-wrap:anywhere}#pt-deny .m span+span{flex:none}'+
-      '#pt-deny h2{margin:0 0 8px;font:italic 500 27px/1.15 "Fraunces",Georgia,serif;color:#0b2f36;text-align:left}#pt-deny p{margin:0}#pt-deny dl{margin:16px 0 20px}'+
-      '#pt-deny dl div{display:flex;gap:12px;padding:9px 0;border-top:1px solid #ece3cf}#pt-deny dt{flex:none;width:20px;font-weight:700;color:#0b7a70}#pt-deny dd{margin:0}'+
-      '#pt-deny .f{display:flex;align-items:center;justify-content:space-between;gap:16px}#pt-deny button{font:inherit;font-weight:700;min-height:46px;padding:11px 22px;border:0;border-radius:999px;background:#0b5c63;color:#fff;cursor:pointer}#pt-deny button:hover{background:#0a4a50}#pt-deny button:focus-visible{outline:3px solid #ff8a5c;outline-offset:3px}'+
-      '#pt-deny .s{flex:none;padding:3px 10px;border:3px solid #c2341d;border-radius:5px;font-weight:700;font-size:19px;letter-spacing:.06em;text-transform:uppercase;color:#c2341d;transform:rotate(-9deg);animation:ptd-st .22s .3s cubic-bezier(.3,0,.2,1) backwards}'+
-      '@keyframes ptd-in{from{opacity:0;transform:translateY(18px)}}@keyframes ptd-st{from{opacity:0;transform:rotate(-9deg) scale(2.4)}}@media (prefers-reduced-motion:reduce){#pt-deny .n,#pt-deny .s{animation:none}}</style>'+
-      '<div class="n"><p class="m"><span>Patient: <b data-n></b></span><span>Device no. 3</span></p><h2 id="pt-deny-h">Too many devices, future PTRP</h2><p id="pt-deny-p">Your login already lives on 2 devices, and 2 is the limit. This one stays outside.</p>'+
-      '<dl><div><dt>S</dt><dd>&ldquo;Last na po &rsquo;to, promise.&rdquo;</dd></div><div><dt>O</dt><dd>Already in use: <b data-k></b>. Excuses: within normal limits.</dd></div><div><dt>A</dt><dd>Acute device overload, Grade 3. Rule out login sharing.</dd></div><div><dt>P</dt><dd>Go back to your first 2 devices. If pain persists, please contact master.</dd></div></dl>'+
-      '<div class="f"><button type="button">Fine, I&rsquo;ll go back</button><span class="s" aria-hidden="true">Denied</span></div></div>';
-    o.querySelector('[data-n]').textContent=name;o.querySelector('[data-k]').textContent=kinds.join(' and ');
-    var b=o.querySelector('button');b.addEventListener('click',function(){o.remove()});
+    ask(e,go,function(){clearTimeout(t);if(inside)kick(e);else{no();deny()}})}
+  /* The text blinks less than once a second and the video stays under 3 flashes a second, so it is safe for people with epilepsy.
+     Someone who asked their device for less motion gets a still picture and steady text. */
+  function deny(){var o=document.createElement('div'),still=matchMedia('(prefers-reduced-motion:reduce)').matches;o.id='pt-deny';o.setAttribute('role','alertdialog');o.setAttribute('aria-modal','true');o.setAttribute('aria-labelledby','pt-deny-t');
+    o.innerHTML='<style>#pt-deny{position:fixed;inset:0;z-index:2147483600;display:flex;align-items:center;overflow:hidden;background:#000}#pt-deny video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}'+
+      '#pt-deny p{position:relative;box-sizing:border-box;width:100%;margin:0;padding:.5em 20px .55em;background:#000;color:#fff;text-align:center;text-wrap:balance;font:700 clamp(30px,6.4vw,76px)/1.12 "DM Sans",system-ui,sans-serif;letter-spacing:-.02em;animation:pt-deny 1.1s steps(1) infinite}'+
+      '#pt-deny button{position:absolute;left:50%;bottom:calc(28px + env(safe-area-inset-bottom));transform:translateX(-50%);min-height:48px;padding:12px 26px;border:0;border-radius:999px;background:#fff;color:#000;font:700 16px/1.2 "DM Sans",system-ui,sans-serif;white-space:nowrap;cursor:pointer;box-shadow:0 0 0 4px #000}#pt-deny button:focus-visible{outline:4px solid #ffc20e;outline-offset:4px}'+
+      '@keyframes pt-deny{0%{opacity:1}68%{opacity:0}}@media (prefers-reduced-motion:reduce){#pt-deny p{animation:none}}</style>'+
+      '<video muted loop playsinline preload="auto" aria-hidden="true" src="/DaGoatOfGoats-/denied.mp4"></video><p id="pt-deny-t">Too many users for this account.</p><button type="button">Back to log in</button>';
+    var v=o.querySelector('video'),b=o.querySelector('button');v.muted=true;b.addEventListener('click',function(){o.remove()});
     o.addEventListener('keydown',function(k){k.stopPropagation();if(k.key==='Escape')o.remove();if(k.key==='Tab')k.preventDefault()});
-    document.body.appendChild(o);b.focus()}
+    document.body.appendChild(o);b.focus();if(!still)v.play().catch(function(){})}
   return{gate:gate,login:function(e){enter(e,true)},back:function(e){enter(e,false);check()},ping:function(){if(iv)send(true)},
     out:function(){if(!who)return;if(iv&&active())count();clearInterval(iv);iv=null;retire();flush();who=''}}})();
 /* Back online after studying offline: upload saved progress. */
