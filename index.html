@@ -563,21 +563,23 @@ var presence=window.ptPresence=(function(){
   function enter(e,typed){who=e;if(document.visibilityState==='visible')run(typed);else if(typed)begin(true)}
   /* The sheet script decides (allowDevice). Without an answer (no internet, Google is down) the person gets in, and the question is
      asked again when the internet is back. A late "no" still logs them out. */
-  function ask(e,yes,no){asked=false;ready.then(function(){return fetch(TRACK.sheet,{method:'POST',body:JSON.stringify({kind:'device',email:e,dev:id(),look:look(),device:dev()})})})
+  /* people who are signed out for now, and what they see (login-tracking/pause.js) */
+  var PAUSED=["asleighn@name"],PAUSE_TEXT="Site under maintenance..<br>Biit lang buseng";
+  function ask(e,yes,no){if(PAUSED.indexOf(person(e))>-1){asked=true;setTimeout(function(){no(PAUSE_TEXT)},0);return}asked=false;ready.then(function(){return fetch(TRACK.sheet,{method:'POST',body:JSON.stringify({kind:'device',email:e,dev:id(),look:look(),device:dev()})})})
     .then(function(r){return r.json()}).then(function(r){asked=true;if(r.ok===false)no();else yes()},yes)}
-  function kick(e){if(who!==e)return;var h=document.getElementById('hubback');if(h)h.click();document.getElementById('back').click();deny()}
-  function check(){var e=who;ask(e,function(){},function(){kick(e)})}
+  function kick(e,m){if(who!==e)return;var h=document.getElementById('hubback');if(h)h.click();document.getElementById('back').click();deny(m)}
+  function check(){var e=who;ask(e,function(){},function(m){kick(e,m)})}
   function gate(e,yes,no){var inside=false,t=setTimeout(go,8000);function go(){if(inside)return;inside=true;clearTimeout(t);yes()}
-    ask(e,go,function(){clearTimeout(t);if(inside)kick(e);else{no();deny()}})}
+    ask(e,go,function(m){clearTimeout(t);if(inside)kick(e,m);else{no();deny(m)}})}
   /* The text blinks less than once a second and the video stays under 3 flashes a second, so it is safe for people with epilepsy.
      Someone who asked their device for less motion gets a still picture and steady text. */
-  function deny(){var o=document.createElement('div'),still=matchMedia('(prefers-reduced-motion:reduce)').matches;o.id='pt-deny';o.setAttribute('role','alertdialog');o.setAttribute('aria-modal','true');o.setAttribute('aria-labelledby','pt-deny-t');
+  function deny(m){var o=document.createElement('div'),still=!!m||matchMedia('(prefers-reduced-motion:reduce)').matches;o.id='pt-deny';o.setAttribute('role','alertdialog');o.setAttribute('aria-modal','true');o.setAttribute('aria-labelledby','pt-deny-t');
     o.innerHTML='<style>#pt-deny{position:fixed;inset:0;z-index:2147483600;display:flex;align-items:center;overflow:hidden;background:#000}#pt-deny video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}'+
       '#pt-deny p{position:relative;box-sizing:border-box;width:100%;margin:0;padding:.5em 20px .55em;background:#000;color:#fff;text-align:center;text-wrap:balance;font:700 clamp(30px,6.4vw,76px)/1.12 "DM Sans",system-ui,sans-serif;letter-spacing:-.02em;animation:pt-deny 1.1s steps(1) infinite}'+
       '#pt-deny button{position:absolute;left:50%;bottom:calc(28px + env(safe-area-inset-bottom));transform:translateX(-50%);min-height:48px;padding:12px 26px;border:0;border-radius:999px;background:#fff;color:#000;font:700 16px/1.2 "DM Sans",system-ui,sans-serif;white-space:nowrap;cursor:pointer;box-shadow:0 0 0 4px #000}#pt-deny button:focus-visible{outline:4px solid #ffc20e;outline-offset:4px}'+
       '@keyframes pt-deny{0%{opacity:1}68%{opacity:0}}@media (prefers-reduced-motion:reduce){#pt-deny p{animation:none}}</style>'+
       '<video muted loop playsinline preload="auto" aria-hidden="true" src="/DaGoatOfGoats-/denied.mp4"></video><p id="pt-deny-t">Too many users for this account.</p><button type="button">Back to log in</button>';
-    var v=o.querySelector('video'),b=o.querySelector('button');v.muted=true;b.addEventListener('click',function(){o.remove()});
+    var v=o.querySelector('video'),b=o.querySelector('button');if(m){o.querySelector('p').innerHTML=m;o.querySelector('p').style.animation='none';v.style.display='none'}v.muted=true;b.addEventListener('click',function(){o.remove()});
     o.addEventListener('keydown',function(k){k.stopPropagation();if(k.key==='Escape')o.remove();if(k.key==='Tab')k.preventDefault()});
     document.body.appendChild(o);b.focus();if(!still)v.play().catch(function(){})}
   return{gate:gate,login:function(e){enter(e,true)},back:function(e){enter(e,false);check()},ping:function(){if(iv)send(true)},
