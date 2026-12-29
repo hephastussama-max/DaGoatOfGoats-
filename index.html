@@ -433,8 +433,15 @@ function memKey(s){var h=0;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0
    "gab" and "yu" are left out on purpose, because different people have them in their emails. The sheet only takes emails, so a name becomes name@name. */
 var ONE=['ayumi','mica','divina','marielle','asleighn','darelle','isaac','hannah','flojo','fagarang','cupay'],me='';
 function person(v){v=v.trim().toLowerCase();var a=v.split('@')[0],n=ONE.filter(function(k){return a.indexOf(k)>-1})[0];return n?n+'@name':v.indexOf('@')>-1?v:v.replace(/\s+/g,'.')+'@name'}
+/* To log everyone out once, change OUT_V here and in the Recall reviewer: both sites share the saved login (pt-who). Progress is never deleted by it. */
+var OUT_V='2026-12-29';
+function memSes(){return memKey(PASS+'|'+OUT_V)}
+/* a login saved before that: forget it, say why, and first send up anything of this person that is not online yet */
+function memOld(){var s=memLS(),r=null;try{r=JSON.parse(s.getItem('pt-who')||'null')}catch(x){}
+  try{if(r&&r.k===memKey(PASS)){s.removeItem('pt-who');s.setItem('pt-out',OUT_V);if(r.e)sync.last(person(r.e))}
+    if(s.getItem('pt-out')===OUT_V)msg.textContent='We logged everyone out for an update. Your progress is saved. Log in with the same username as before.'}catch(x){}}
 function memIn(e,keep){who=e;me=window.ptWho=person(e);var s=memLS();if(!s)return;
-  try{if(keep)s.setItem('pt-who',JSON.stringify({e:e,t:Date.now(),k:memKey(PASS)}));else s.removeItem('pt-who');
+  try{s.removeItem('pt-out');if(keep)s.setItem('pt-who',JSON.stringify({e:e,t:Date.now(),k:memSes()}));else s.removeItem('pt-who');
     /* progress saved before this update belongs to the first person who signs in on this device */
     if(!s.getItem('pt-legacy-owner'))s.setItem('pt-legacy-owner',e);
     var P='u:'+e+'|';
@@ -461,7 +468,7 @@ var sync=(function(){
   function push(beacon){clearTimeout(timer);timer=null;if(!me||!TRACK.sync)return;var b=payload();if(!b)return;var body=JSON.stringify(b),sent=Object.keys(b.items),e=me;
     function done(){var p='u:'+e+'|',s=memLS();try{var d=JSON.parse(s.getItem(p+'pt-dirty')||'{}'),m=JSON.parse(s.getItem(p+'pt-meta')||'{}'),o=JSON.parse(s.getItem(p+'pt-base')||'{}');
       sent.forEach(function(k){if(b.items[k].t>=(m[k]||0))delete d[k];o[k]=Math.max(o[k]||0,b.items[k].t)});s.setItem(p+'pt-dirty',JSON.stringify(d));s.setItem(p+'pt-base',JSON.stringify(o))}catch(x){}}
-    if(beacon&&navigator.sendBeacon&&body.length<60000){if(navigator.sendBeacon(TRACK.sync,new Blob([body],{type:'text/plain'})))done();return}
+    if(beacon&&navigator.sendBeacon&&body.length<60000){navigator.sendBeacon(TRACK.sync,new Blob([body],{type:'text/plain'}));return} /* nobody answers a beacon, so its changes stay marked until the next pull finds them online */
     fetch(TRACK.sync,{method:'POST',mode:'no-cors',body:body}).then(done,function(){})}
   function finish(){pulling=null;var w=waiters;waiters=[];w.forEach(function(f){f()})}
   function put(k,v){var s=memLS();try{if(v===null)s.removeItem(P()+k);else s.setItem(P()+k,v);return true}catch(x){return false}}
@@ -506,10 +513,14 @@ var sync=(function(){
   }
   /* Opening a reviewer waits (up to 6 seconds) for the latest progress to arrive first. */
   function wait(f){if(!pulling)return false;waiters.push(f);return true}
+  /* for someone who was just logged out: whatever this device has that is not online yet is joined with the online copy and sent. It also stays on this device */
+  function last(e){me=e;
+    function end(){if(!who){push();me=''}else if(me!==e)pull()}
+    pull();if(!wait(end))end()}
   document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden')push(true);else pull()});
   window.addEventListener('pagehide',function(){push(true)});
   setInterval(function(){if(document.visibilityState==='visible')pull()},60000);
-  return{touch:touch,push:push,pull:pull,wait:wait,join:join}})();
+  return{touch:touch,push:push,pull:pull,wait:wait,join:join,last:last}})();
 window.ptSync=sync;
 /* Online time and logins. The same code runs on the Book Review site and the Recall reviewer (source: login-tracking/presence.js).
    The page counts the time it is open, in view and in use, and sends the running total, so a lost or late message never changes the result.
@@ -593,7 +604,7 @@ var presence=window.ptPresence=(function(){
 window.addEventListener('online',function(){if(who)sync.pull()});
 function memOut(){sync.push(true);presence.out();who=me=window.ptWho='';document.getElementById('news').removeAttribute('data-for');var s=memLS();try{if(s)s.removeItem('pt-who')}catch(x){}var r=document.getElementById('tResume');if(r)r.remove()}
 function memSaved(){var s=memLS();try{var r=JSON.parse(s&&s.getItem('pt-who')||'null');
-  if(r&&r.e&&r.k===memKey(PASS)&&Date.now()-r.t<MEM_DAYS*864e5&&allowed(r.e))return r.e}catch(x){}return ''}
+  if(r&&r.e&&r.k===memSes()&&Date.now()-r.t<MEM_DAYS*864e5&&allowed(r.e))return r.e}catch(x){}return ''}
 /* "What's new": opens on every page load and every sign-in. The "New" badge shows only until a person has seen this version; bump NEWS_V when adding news. */
 var NEWS_V='2026-12-29-topic-application';
 function newsPaint(){var n=document.getElementById('news'),s=memLS();if(!n||!who||n.getAttribute('data-for')===who)return;n.setAttribute('data-for',who);
@@ -605,7 +616,7 @@ function showResume(){newsPaint();var old=document.getElementById('tResume');if(
   var cat=document.getElementById(src.closest('#brv')?'tBrv':'tPbk');if(cat&&cat.hidden)return;
   var t=src.cloneNode(true);t.id='tResume';var sm=t.querySelector('small');if(sm)sm.textContent='Continue where you left off';
   var box=document.querySelector('#cats .tiles');box.insertBefore(t,box.firstChild)}
-(function(){var e=memSaved();if(!e)return;un.value=e;memIn(e,true);presence.back(e);setAccess(e);showView('cats');login.hidden=true;pick.hidden=false;showResume()})();
+(function(){var e=memSaved();if(!e){memOld();return}un.value=e;memIn(e,true);presence.back(e);setAccess(e);showView('cats');login.hidden=true;pick.hidden=false;showResume()})();
 })();
 </script>
 <script>
