@@ -1817,6 +1817,27 @@ h2.vt{margin:0 0 4px;font-size:28px;font-weight:800;letter-spacing:-.01em}
 #planHome{margin-top:16px;flex-direction:row;flex-wrap:wrap;align-items:center;gap:10px 16px}
 #planHome .tx{flex:1 1 260px}#planHome h3{margin:0}#planHome .hsub{min-height:0}#planHome .allbtns{display:flex;flex-wrap:wrap;gap:8px}#planHome .allbtns .bk{min-height:36px}#planHome .isdone{opacity:.65}#planHome small{opacity:.8}#planHome .bk:not(.pri,:hover){color:var(--bt)}
 @media (prefers-reduced-motion:reduce){#v-plan *{transition:none!important}}
+/* dragging */
+#v-plan .phole{flex:none;display:grid;place-items:center;height:30px;padding:0 6px;border-radius:10px;border:1.5px dashed var(--accent);background:color-mix(in srgb,var(--accent) 22%,var(--panel));color:var(--ink);font-size:11.5px;line-height:1.1;font-weight:800;text-align:center;overflow:hidden;pointer-events:none}
+#v-plan .hashole .padd{display:none}
+#v-plan .dragbox{will-change:transform;transform-origin:50% 60%}
+#v-plan .dragbox .grip2{visibility:hidden}
+#v-plan .dragsrc{transition:opacity .12s}
+#v-plan .ptray{transition:transform .24s cubic-bezier(.22,1,.36,1)}
+#v-plan .dragbox{overflow:visible!important}
+#v-plan .dragbox .pp{border-radius:0 0 14px 14px;overflow:hidden}
+#v-plan .dragbox .when{position:absolute;left:8px;top:-15px;padding:4px 10px;border-radius:999px;font-size:12px;line-height:1.2;font-weight:800;white-space:nowrap;color:#2a1a00;background:var(--accent);box-shadow:0 6px 12px -6px rgba(0,0,0,.5)}
+#v-plan .dragbox .when[hidden]{display:none}
+@media (max-width:999px){
+#v-plan.dragnew .ptray{transform:translateY(calc(100% - 20px))}
+#v-plan.dragput .ptray{transform:translateY(calc(100% - 62px))}
+#v-plan.dragput .ptray::after{content:"Drop here to take it off the plan"!important;position:absolute!important;inset:0!important;display:block!important;padding-top:20px!important;border-radius:inherit;text-align:center;font-weight:800;color:var(--xt)!important;background:var(--panel)!important}
+#v-plan.dragput .ptray.over::after{background:color-mix(in srgb,var(--bad) 16%,var(--panel))!important}
+#v-plan.dragging .pstrip button{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--brand) 40%,transparent)}
+#v-plan.dragging .pstrip button.over{box-shadow:inset 0 0 0 3px var(--accent)}
+#v-plan.dragging .tboxes{opacity:0}
+}
+@media (prefers-reduced-motion:reduce){#v-plan .ptray{transition:none}}
 .gm6{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0 4px;font-size:12px;font-weight:700;color:var(--muted)}
 .gm6 button{border:1px solid var(--brand);background:transparent;color:var(--brand);font:800 12px/1 inherit;font-family:inherit;padding:7px 12px;border-radius:999px;cursor:pointer}
 .gm6 button[aria-pressed="true"]{background:var(--brand);color:#fff}
@@ -9009,6 +9030,67 @@ if(gIn){ const setGoal = ()=>{ const v = Math.round(+gIn.value); if(v>=200 && v<
   });
 }
 
+/* ---------- dragging, the same in the Recall and the Book Review planner. A mouse drags at once. A finger holds a box for a moment, pulls it up out of the tray, or takes it by its dots.
+   o: root, board, tray, strip = parts of the page; box(el) = what is dragged; can(what) = may it be taken off; put, off = do it; label = what the gap says; day(d) = show that day; busy, draw; narrow; edge() = [top,bottom] of what can be seen; roll(px) scrolls ---------- */
+function planDrag(o){
+  const calm = matchMedia("(prefers-reduced-motion:reduce)"), HOT = "[data-slot],[data-day],.ptray", EASE = "cubic-bezier(.22,1,.36,1)", hole = document.createElement("div"); hole.className = "phole"; hole.setAttribute("aria-hidden","true");
+  let P = null, raf = 0, quiet = -1e4; const all = (s,r)=>[...(r||o.root).querySelectorAll(s)], go = (el,k,ms)=>calm.matches?null:el.animate(k,{duration:ms,easing:EASE});
+  /* boxes slide from where they were to where they are now. A box that was not there before comes from "from" */
+  const rects = ()=>new Map(all(".put",o.board).map(x=>[x.dataset.key,x.getBoundingClientRect()]).filter(x=>x[1].width));
+  const slide = (was,from,ms)=>{ if(calm.matches) return; all(".put",o.board).map(x=>[x,x.getBoundingClientRect()]).forEach(([x,r])=>{ const a = was.get(x.dataset.key)||from; if(!a||!r.width) return; const dx = a.left-r.left, dy = a.top-r.top; if(Math.abs(dx)+Math.abs(dy)<1) return; if(a===from){ x.style.zIndex = 8; x.style.position = "relative"; }
+      const m = go(x,[{transform:"translate("+dx+"px,"+dy+"px)"},{transform:"none"}],ms||240); if(m) m.onfinish = ()=>{ x.style.zIndex = x.style.position = ""; }; }); };
+  /* ---- where it would land ---- */
+  const unmark = ()=>{ if(!P.to) return; P.to.classList.remove("over","hashole"); clearTimeout(P.dayT); };
+  function mark(t,bf){
+    if(t===P.to&&bf===P.bf) return; const was = P.slot||t&&t.dataset.slot?rects():null; if(t!==P.to) unmark(); const near = t!==P.to; P.to = t; P.bf = bf; hole.remove(); P.slot = !!(t&&t.dataset.slot);
+    /* the box covers the gap, so it carries the time itself */ const w = !t?"":t.classList.contains("ptray")?"Take off the plan":P.slot?"":o.label(P.what,t.dataset.day,-1); if(!P.slot){ P.when.textContent = w; P.when.hidden = !w; }
+    if(!t){ if(was) slide(was,null,170); return; }
+    t.classList.add("over"); if(P.slot){ t.classList.add("hashole"); const n = bf&&all(".put",t).find(x=>x.dataset.key===bf), add = t.querySelector(".padd"), [d,b] = t.dataset.slot.split("|"); t.insertBefore(hole,n||add); hole.textContent = P.when.textContent = o.label(P.what,d,+b,bf); P.when.hidden = false; if(near) go(hole,[{transform:"scaleY(.3)",opacity:0},{transform:"none",opacity:1}],160); slide(was,null,170); }
+    else if(near&&o.strip.contains(t)&&!t.matches("[aria-pressed=true]")){ const d = t.dataset.day; P.dayT = setTimeout(()=>{ if(P&&P.on&&P.to===t){ o.day(d); P.again = true; if(navigator.vibrate) try{ navigator.vibrate(8); }catch(e){} } },430); }
+  }
+  function aim(){
+    const el = document.elementFromPoint(P.x,P.y); let t = el&&el.closest(HOT); if(t&&!o.root.contains(t)) t = null; if(t&&(t.classList.contains("past")||t.classList.contains("ptray")&&!P.what.key)) t = null;
+    /* between two times: the closest one is meant */
+    if(!t&&!(el&&el.closest(".ptray,.pbar,.phours"))){ let best = 34; all("[data-slot]",o.board).forEach(s=>{ const r = s.getBoundingClientRect(); if(!r.width) return; const g = Math.hypot(Math.max(r.left-P.x,0,P.x-r.right),Math.max(r.top-P.y,0,P.y-r.bottom)); if(g<best){ best = g; t = s; } }); }
+    let bf = null; if(t&&t.dataset.slot){ const y = P.y-t.getBoundingClientRect().top, low = hole.parentNode===t?hole.offsetTop:1e9, shift = hole.offsetHeight+6, n = all(".put",t).find(x=>x!==P.b&&y<x.offsetTop-(x.offsetTop>low?shift:0)+x.offsetHeight/2); /* measured as if the gap were not there, so it never flickers */ if(n) bf = n.dataset.key; } mark(t,bf);
+  }
+  /* ---- one step per frame, however many moves the finger makes ---- */
+  const place = ()=>{ P.g.style.transform = "translate3d("+(P.x-P.dx).toFixed(1)+"px,"+(P.y-P.dy-P.up).toFixed(1)+"px,0) rotate("+P.tilt.toFixed(2)+"deg) scale(1.04)"; };
+  function step(now){
+    if(!P||!P.on) return; const dt = Math.min(50,now-(P.t||now)); P.t = now; const vx = P.x-(P.lx===undefined?P.x:P.lx), vy = P.y-(P.ly===undefined?P.y:P.ly); P.lx = P.x; P.ly = P.y;
+    if(!calm.matches) P.tilt += (Math.max(-7,Math.min(7,vx*.55))-P.tilt)*.18;
+    /* close to an edge the page moves, faster the closer it gets, and not when the box is only passing through */
+    const [top,low] = o.edge(), onStrip = P.to&&o.strip.contains(P.to), a = onStrip?0:Math.max(0,1-(P.y-top)/64), z = Math.max(0,1-(low-P.y)/64); let v = a?-a:z; if(v<0&&vy>1||v>0&&vy<-1) v = 0; if(!v) P.near = 0; else if(!P.near) P.near = now; let rolled = false;
+    if(v&&now-P.near>160){ const r = o.board.getBoundingClientRect(); let px = Math.max(1.5,Math.pow(Math.min(1,Math.abs(v)),1.4)*dt*.95); /* only as far as a part of the plan is still out of view */ px = v>0?Math.min(px,r.bottom-low+14):o.narrow()?Math.min(px,top+26-r.top):px; if(px>.4) rolled = o.roll(v>0?px:-px); }
+    if(vx||vy||Math.abs(P.tilt)>.05||!P.t0){ place(); P.t0 = 1; } if(P.ax===undefined||Math.abs(P.x-P.ax)+Math.abs(P.y-P.ay)>2||rolled||P.again){ P.ax = P.x; P.ay = P.y; P.again = false; aim(); }
+    raf = requestAnimationFrame(step);
+  }
+  function begin(){
+    if(!P||P.on) return; clearTimeout(P.hold); if(!P.b.isConnected){ P = null; return; } const r = P.b.getBoundingClientRect(), touch = P.type!=="mouse"; P.what = o.box(P.b); o.busy(true); P.on = true; P.org = r; const wide = Math.min(r.width,touch?210:1e9); P.dx = Math.min(P.x0-r.left,wide-24); P.dy = P.y0-r.top; P.up = touch?10:0; P.tilt = 0; P.to = P.bf = null;
+    const g = P.g = P.b.cloneNode(true); g.classList.add("dragbox"); g.classList.remove("used","sel"); g.style.width = wide+"px"; g.style.height = P.b.classList.contains("sel")?"":r.height+"px"; g.setAttribute("aria-hidden","true"); all("[data-fk]",g).forEach(x=>x.removeAttribute("data-fk")); const act = g.querySelector(".pact"); if(act) act.remove(); if(P.what.n>1) g.insertAdjacentHTML("beforeend",'<span class="cnt">'+P.what.n+"</span>"); P.when = document.createElement("span"); P.when.className = "when"; P.when.hidden = true; g.append(P.when); o.root.append(g);
+    (P.what.els||[P.b]).forEach(x=>x.classList.add("dragsrc")); o.root.classList.add("dragging",P.what.key?"dragput":"dragnew"); document.body.classList.add("plandrag"); place(); go(g,[{scale:".95",opacity:.6},{scale:"1",opacity:1}],150);
+    if(touch&&navigator.vibrate) try{ navigator.vibrate(12); }catch(e){} try{ P.b.setPointerCapture(P.id); }catch(e){} raf = requestAnimationFrame(step);
+  }
+  function end(drop){
+    if(!P) return; const p = P; clearTimeout(p.hold); if(!p.on){ P = null; return; } cancelAnimationFrame(raf); if(drop) aim(); const to = p.to, bf = p.bf, from = p.g.getBoundingClientRect(), was = rects(), hit = to&&{slot:to.dataset.slot,day:to.dataset.day,tray:to.classList.contains("ptray"),r:to.getBoundingClientRect(),strip:o.strip.contains(to)};
+    unmark(); hole.remove(); P = null; o.root.classList.remove("dragging","dragput","dragnew"); document.body.classList.remove("plandrag"); all(".dragsrc").forEach(x=>x.classList.remove("dragsrc")); o.busy(false); const bye = (k,ms)=>{ const m = go(p.g,k,ms); if(m) m.onfinish = ()=>p.g.remove(); else p.g.remove(); }, here = p.g.style.transform;
+    quiet = performance.now(); if(!p.far){ p.g.remove(); if(drop&&p.tap&&p.tap.isConnected){ quiet = -1e4; p.tap.click(); quiet = performance.now(); } return; } /* held but never moved: that is a slow tap */
+    let done = false; if(drop&&hit){ if(hit.tray){ o.off(p.what); done = true; } else if(hit.slot){ const [d,b] = hit.slot.split("|"); done = o.put(p.what,d,+b,bf); } else done = o.put(p.what,hit.day,-1); }
+    const c = "translate3d("+(hit?hit.r.left+hit.r.width/2-from.width/2:0)+"px,"+(hit?hit.r.top+hit.r.height/2-from.height/2:0)+"px,0) scale(.15)";
+    if(done&&hit.tray) bye([{transform:here,opacity:1},{transform:here+" scale(.7)",opacity:0}],170); else if(done&&hit.strip) bye([{transform:here,opacity:1},{transform:c,opacity:.2}],230); else if(done) p.g.remove();
+    else bye([{transform:here},{transform:"translate3d("+p.org.left+"px,"+p.org.top+"px,0)"}],220);
+    o.draw(); if(done){ if(p.what.key) was.delete(p.what.key); slide(was,from,260); }
+  }
+  /* ---- mouse, finger and pen ---- */
+  o.root.addEventListener("pointerdown",e=>{ if(P||e.button||!e.isPrimary) return; const b = e.target.closest(".sbox:not(.tool)"); if(!b||e.target.closest(".tick,.pact")) return; P = {b,tap:e.target.closest("button"),id:e.pointerId,type:e.pointerType,x0:e.clientX,y0:e.clientY,x:e.clientX,y:e.clientY,far:0}; if(e.pointerType!=="mouse"&&!e.target.closest(".grip2")) P.hold = setTimeout(begin,230); });
+  addEventListener("pointermove",e=>{ if(!P||e.pointerId!==P.id) return; P.x = e.clientX; P.y = e.clientY; const ax = Math.abs(P.x-P.x0), ay = Math.abs(P.y-P.y0), d = Math.hypot(ax,ay); P.far = Math.max(P.far,d>5?d:0); if(P.on){ e.preventDefault(); return; }
+    if(d<7) return; /* a finger that moves before the hold is over scrolls the page or the tray; a pull up out of the tray, and the dots, drag at once */
+    if(P.type!=="mouse"&&P.hold&&!(P.b.closest(".ptray")&&(!o.narrow()||ay>ax))){ clearTimeout(P.hold); P = null; return; } begin(); },{passive:false});
+  o.root.addEventListener("touchmove",e=>{ if(P&&P.on&&e.cancelable) e.preventDefault(); },{passive:false});
+  addEventListener("pointerup",e=>{ if(P&&e.pointerId===P.id){ P.x = e.clientX; P.y = e.clientY; end(true); } }); addEventListener("pointercancel",e=>{ if(P&&e.pointerId===P.id) end(false); }); addEventListener("blur",()=>end(false));
+  o.root.addEventListener("dragstart",e=>e.preventDefault()); o.root.addEventListener("contextmenu",e=>{ if(P||e.target.closest(".sbox")&&matchMedia("(pointer:coarse)").matches) e.preventDefault(); });
+  return {on:()=>!!P&&P.on, cancel:()=>end(false), quiet:()=>performance.now()-quiet<350, rects, slide};
+}
 /* ---------- planner: the next 7 days, each with a morning, afternoon and evening. Every set of every book is a box: tap the ones you want and then a time, or drag them.
    Saved as "ptplan" next to the answers, so it reaches the person's other devices. i = the boxes on the plan, by id:
    d=day, b=0 morning 1 afternoon 2 evening, s=book, k=set, c=1 when k is a chapter of Book Review 6, o=order, h=start set by hand (minutes after midnight), m=length in minutes,
@@ -9018,9 +9100,9 @@ const PLAN = (()=>{
   const root = $("v-plan"), esc = s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])), NUM = n=>n.toLocaleString("en-US"), many = (n,w)=>NUM(n)+" "+w+(n===1?"":"s");
   const ahead = n=>pgDaysAgo(-n), dLab = (d,o)=>new Date(d+"T12:00").toLocaleDateString("en-US",o), dFull = d=>d===ahead(0)?"Today":d===ahead(1)?"Tomorrow":dLab(d,{weekday:"long",month:"long",day:"numeric"});
   const narrow = ()=>matchMedia("(max-width:999px)").matches;
-  let W = 0, D = "", B = curBook, CH = null, SEL = null, AT = null, DG = false, noClick = 0, sig = "", waitT = 0, down = false; /* SEL = {picks:[box ids]} new boxes or {key} one on the plan; AT = a time that was tapped first */
+  let W = 0, D = "", B = curBook, CH = null, SEL = null, AT = null, DG = false, sim = null, sig = "", waitT = 0, down = false; /* SEL = {picks:[box ids]} new boxes or {key} one on the plan; AT = a time that was tapped first */
   /* ---- data ---- */
-  const read = ()=>{ const p = J("ptplan",{}); return {i:p.i||{},me:p.me||{}}; }, write = f=>{ const p = read(); f(p); store.set("ptplan",JSON.stringify(p)); };
+  const read = ()=>{ if(sim) return sim; const p = J("ptplan",{}); return {i:p.i||{},me:p.me||{}}; }, write = f=>{ const p = read(); if(sim) return f(p); f(p); store.set("ptplan",JSON.stringify(p)); };
   const sizes = (s,c)=>s==="6"?(c?BR6_CH:BR6_S):BOOKS[s].sets, okBox = x=>x && x.d && BOOKS[x.s] && sizes(x.s,x.c)[x.k]>0;
   const setName = (s,k,c)=>s==="6"&&c?BR6_CHN[k.charCodeAt(0)-65]:"Set "+k, fullName = x=>"BR "+x.s+" · "+setName(x.s,x.k,x.c), bid = (s,k,c)=>s+"|"+k+"|"+(c?1:0), unbid = t=>{ const a = t.split("|"); return {s:a[0],k:a[1],c:+a[2]}; };
   let seen = {}; const count = (s,k,c)=>{ const key = s==="6"?"ptprog6"+(c?"c":""):BOOKS[s].keys.prog, p = seen[key]||(seen[key]=J(key,{})), t = sizes(s,c)[k]; return {t,d:Math.min(t,(p[k]||[]).length)}; };
@@ -9043,7 +9125,7 @@ const PLAN = (()=>{
   function put(what,d,b,before){
     const L = all(); if(d<ahead(0)) return false; if(b<0){ const n = [0,1,2].map(y=>L.filter(x=>x.d===d&&x.b===y&&x.key!==what.key).length); b = n.indexOf(Math.min(...n)); }
     const old = what.key&&L.find(x=>x.key===what.key), w = old||(what.id&&unbid(what.id)); if(!w) return false;
-    const xs = L.filter(x=>x.d===d&&x.b===b&&x.key!==what.key); if(xs.some(x=>x.s===w.s&&x.k===w.k&&!x.c===!w.c)){ pgToast(esc(fullName(w))+" is already there"); return false; }
+    const xs = L.filter(x=>x.d===d&&x.b===b&&x.key!==what.key); if(xs.some(x=>x.s===w.s&&x.k===w.k&&!x.c===!w.c)){ if(!sim) pgToast(esc(fullName(w))+" is already there"); return false; }
     const p = before?xs.findIndex(x=>x.key===before):-1, at = p<0?xs.length:p, free = y=>y.h===undefined, lo = xs.slice(0,at).filter(free).pop(), hi = xs.slice(at).find(free), o = !lo&&!hi?1:!lo?hi.o-1:!hi?lo.o+1:(lo.o+hi.o)/2;
     if(old) write(m=>{ const r = m.i[old.key]; if(!r) return; if(!(old.h!==undefined&&old.d!==d&&old.b===b)) delete r.h; /* its own time stays when it only goes to another day */ Object.assign(r,{d,b,o}); });
     else{ const n = count(w.s,w.k,w.c), x = {d,b,s:w.s,k:w.k,o}, cut = pgDaysAgo(120); if(w.c) x.c = 1; if(n.d>=n.t) x.f = 1; write(m=>{ Object.keys(m.i).forEach(k=>{ if(!(m.i[k].d>=cut)) delete m.i[k]; }); m.i[Date.now().toString(36)+Math.random().toString(36).slice(2,6)] = x; }); }
@@ -9051,7 +9133,12 @@ const PLAN = (()=>{
   }
   function putAll(sel,d,b,before){
     let n = 0; if(sel.key) n = put(sel,d,b,before)?1:0; else sel.picks.forEach(id=>{ if(put({id},d,b,before)) n++; });
-    if(n&&d!==D&&narrow()) pgToast((n>1?n+" sets":esc(sel.key?fullName(read().i[sel.key]):fullName(unbid(sel.picks[0]))))+" → "+esc(d===ahead(0)?"Today":dLab(d,{weekday:"short",month:"short",day:"numeric"})));
+    if(!sim&&n&&d!==D&&narrow()) pgToast((n>1?n+" sets":esc(sel.key?fullName(read().i[sel.key]):fullName(unbid(sel.picks[0]))))+" → "+esc(d===ahead(0)?"Today":dLab(d,{weekday:"short",month:"short",day:"numeric"})));
+    return n;
+  }
+  /* the time the boxes would get, tried out on a copy of the plan */
+  function preview(what,d,b,before){
+    sim = JSON.parse(JSON.stringify(read())); const had = new Set(Object.keys(sim.i)); try{ if(!putAll(what,d,b,before)) return "Already there"; const L = all().filter(x=>what.key?x.key===what.key:!had.has(x.key)); return (L.length>1?L.length+" sets · ":"")+span(Math.min(...L.map(x=>x.from)),Math.max(...L.map(x=>x.to))); }finally{ sim = null; }
   }
   const off = key=>write(m=>{ delete m.i[key]; });
   function start(x){
@@ -9100,12 +9187,13 @@ const PLAN = (()=>{
   function tick(){ if(!DG&&!down&&sig!==mark()) draw(); }
   /* ---- taps and the keyboard ---- */
   root.addEventListener("click",e=>{
-    if(performance.now()-noClick<350){ e.preventDefault(); return; } if(e.target.closest(".pact label,.phours,.pbar")) return; const ai = document.activeElement; if(ai&&ai.matches("#pboard input")) ai.blur();
+    if(PULL.quiet()){ e.preventDefault(); return; } if(e.target.closest(".pact label,.phours,.pbar")) return; const ai = document.activeElement; if(ai&&ai.matches("#pboard input")) ai.blur();
     const b = e.target.closest("button"), slot = e.target.closest("[data-slot]"), pt = e.target.closest(".put"), a = b&&b.dataset.a, x = pt&&all().find(y=>y.key===pt.dataset.key), fresh = SEL&&SEL.picks;
+    /* boxes that are placed by tapping glide over from the tray */ let fly = null; const was = PULL.rects(), from = ()=>{ const s = $("ptray").querySelector("[data-new][aria-pressed=true]")||b&&(b.dataset.new||a==="every")&&b; return s?s.getBoundingClientRect():$("ptray").getBoundingClientRect(); };
     if(b&&b.dataset.book){ B = b.dataset.book; draw(); $("ptray").querySelector(".tboxes").scrollLeft = 0; return; }
     else if(a==="mode"){ CH = !CH; if(SEL&&SEL.picks) SEL.picks = SEL.picks.filter(t=>t[0]!=="6"); draw(); $("ptray").querySelector(".tboxes").scrollLeft = 0; return; }
-    else if(a==="every"){ const c = B==="6"&&CH, L = all().filter(y=>y.d>=ahead(0)||y.done), ids = Object.keys(sizes(B,c)).filter(k=>!L.some(y=>y.s===B&&y.k===k&&!y.c===!c)).map(k=>bid(B,k,c)); if(AT) putAll({picks:ids},AT.d,AT.b); else{ const p = SEL&&SEL.picks||[], had = ids.every(t=>p.includes(t)); SEL = {picks:p.filter(t=>!ids.includes(t)).concat(had?[]:ids)}; } }
-    else if(b&&b.dataset.new){ const id = b.dataset.new; if(AT) putAll({picks:[id]},AT.d,AT.b); else{ const p = SEL&&SEL.picks||[]; SEL = {picks:p.includes(id)?p.filter(t=>t!==id):p.concat(id)}; } }
+    else if(a==="every"){ const c = B==="6"&&CH, L = all().filter(y=>y.d>=ahead(0)||y.done), ids = Object.keys(sizes(B,c)).filter(k=>!L.some(y=>y.s===B&&y.k===k&&!y.c===!c)).map(k=>bid(B,k,c)); if(AT) fly = putAll({picks:ids},AT.d,AT.b)&&from(); else{ const p = SEL&&SEL.picks||[], had = ids.every(t=>p.includes(t)); SEL = {picks:p.filter(t=>!ids.includes(t)).concat(had?[]:ids)}; } }
+    else if(b&&b.dataset.new){ const id = b.dataset.new; if(AT) fly = putAll({picks:[id]},AT.d,AT.b)&&from(); else{ const p = SEL&&SEL.picks||[]; SEL = {picks:p.includes(id)?p.filter(t=>t!==id):p.concat(id)}; } }
     else if(a==="late"){ const now = ahead(0), ks = all().filter(y=>y.d<now&&!y.done).map(y=>y.key); write(m=>ks.forEach(k=>{ m.i[k].d = now; })); W = 0; D = now; }
     else if(a==="tick"&&x) write(m=>{ m.i[x.key].x = x.done?0:1; });
     else if(a==="go"&&x){ SEL = null; return start(x); }
@@ -9114,11 +9202,11 @@ const PLAN = (()=>{
     else if(a==="pick"&&x&&!fresh){ AT = null; SEL = SEL&&SEL.key===x.key?null:{key:x.key}; draw(); const el = SEL&&$("pboard").querySelector(".put.sel"); if(el) el.scrollIntoView({block:"nearest",behavior:"smooth"}); return; }
     else if(a==="esc") SEL = AT = null;
     else if(b&&b.parentElement===$("pstrip")) D = b.dataset.day;
-    else if(slot&&SEL){ if(SEL.key&&pt&&pt.dataset.key===SEL.key) return; const [d,k] = slot.dataset.slot.split("|"), w = SEL; SEL = null; putAll(w,d,+k); }
+    else if(slot&&SEL){ if(SEL.key&&pt&&pt.dataset.key===SEL.key) return; const [d,k] = slot.dataset.slot.split("|"), w = SEL; SEL = null; fly = putAll(w,d,+k)&&from(); }
     else if(a==="add"){ const [d,k] = slot.dataset.slot.split("|"); AT = AT&&AT.d===d&&AT.b===+k?null:{d,b:+k}; }
-    else if(SEL&&e.target.closest("header[data-day]")){ const w = SEL; SEL = null; putAll(w,e.target.closest("header").dataset.day,-1); }
+    else if(SEL&&e.target.closest("header[data-day]")){ const w = SEL; SEL = null; fly = putAll(w,e.target.closest("header").dataset.day,-1)&&from(); }
     else if(SEL&&SEL.key&&!pt) SEL = null; else return;
-    draw();
+    draw(); PULL.slide(was,fly||null);
   });
   const move7 = n=>()=>{ W = n?W+n:0; D = ""; AT = null; draw(); }; $("pprev").onclick = move7(-7); $("pnext").onclick = move7(7); $("pnow").onclick = move7(0);
   { const b = $("pclear"); let t; const ask = on=>{ b.classList.toggle("sure",on); b.textContent = on?"Sure?":"Clear"; b.setAttribute("aria-label",on?"Tap again to take the unfinished sets of these 7 days off the plan":"Clear the unfinished sets of these 7 days"); }; ask(false);
@@ -9139,24 +9227,13 @@ const PLAN = (()=>{
     if(hs.join()!==s.hs.join()||len!==s.len){ write(m=>{ m.me = {hs,len}; }); draw(); } if(hs===s.hs) hours(); }
   PB.forEach((b,k)=>$("ph"+k).addEventListener("blur",saveHours)); $("plen").onchange = saveHours;
   $("ptime").onclick = ()=>{ const p = $("phours"), on = p.hidden; p.hidden = !on; $("ptime").setAttribute("aria-expanded",on); if(on) hours(); }; $("phok").onclick = ()=>{ saveHours(); $("phours").hidden = true; $("ptime").setAttribute("aria-expanded",false); };
-  /* ---- dragging, with a mouse, a finger or a pen. A finger drags a box on the plan by its grip, so the page can still scroll ---- */
-  (()=>{ let P = null, raf = 0; const HOT = "[data-slot],[data-day],#ptray", clear = ()=>qa(".over,.ins",root).forEach(x=>x.classList.remove("over","ins"));
-    const end = drop=>{ if(!P) return; const p = P; P = null; cancelAnimationFrame(raf); if(!p.on) return; noClick = performance.now(); root.classList.remove("dragging"); p.g.remove(); qa(".dragsrc",root).forEach(x=>x.classList.remove("dragsrc")); clear(); DG = false;
-      if(drop&&p.to){ if(p.to.id==="ptray"){ if(p.what.key) off(p.what.key); } else if(p.to.dataset.slot){ const [d,k] = p.to.dataset.slot.split("|"); putAll(p.what,d,+k,p.bf); } else putAll(p.what,p.to.dataset.day,-1); } draw(); };
-    const aim = ()=>{ const p = P; clear(); p.to = p.bf = null; const el = document.elementFromPoint(p.x,p.y), t = el&&el.closest(HOT); if(!t||!root.contains(t)||t.classList.contains("past")||t.id==="ptray"&&!p.what.key) return; p.to = t; t.classList.add("over");
-      if(t.dataset.slot){ const n = qa(".put",t).filter(x=>x!==p.b).find(x=>{ const r = x.getBoundingClientRect(); return p.y<r.top+r.height/2; }); if(n){ p.bf = n.dataset.key; n.classList.add("ins"); } } };
-    const roll = ()=>{ if(!P||!P.on) return; const r = root.getBoundingClientRect(), low = narrow()?$("ptray").getBoundingClientRect().top:r.bottom, v = P.y<r.top+48&&!(P.to&&P.to.parentElement===$("pstrip"))?-9:P.y>low-50&&P.y<low+(narrow()?0:20)?9:0;
-      /* only after the box is held near an edge */ if(!v) P.near = 0; else if(!P.near) P.near = performance.now(); else if(performance.now()-P.near>350){ const y = root.scrollTop; root.scrollBy({top:v,behavior:"instant"}); if(root.scrollTop!==y) aim(); } raf = requestAnimationFrame(roll); };
-    root.addEventListener("pointerdown",e=>{ if(P||e.button||!e.isPrimary) return; const b = e.target.closest(".sbox:not(.tool)"); if(!b||e.target.closest(".tick,.pact")) return; if(e.pointerType==="touch"&&b.dataset.key&&!e.target.closest(".grip2")) return; P = {b,id:e.pointerId,x0:e.clientX,y0:e.clientY,x:e.clientX,y:e.clientY}; });
-    addEventListener("pointermove",e=>{ if(!P||e.pointerId!==P.id) return; P.x = e.clientX; P.y = e.clientY;
-      if(!P.on){ const ax = Math.abs(P.x-P.x0), ay = Math.abs(P.y-P.y0); if(Math.hypot(ax,ay)<7) return; /* a finger that goes sideways scrolls the tray */ if(!P.b.isConnected||e.pointerType==="touch"&&P.b.dataset.new&&ax>=ay&&narrow()){ P = null; return; }
-        const id = P.b.dataset.new, picks = SEL&&SEL.picks||[], r = P.b.getBoundingClientRect(); P.what = id?{picks:picks.includes(id)?picks:[id]}:{key:P.b.dataset.key}; P.on = true; DG = true; SEL = AT = null; P.dx = P.x0-r.left; P.dy = P.y0-r.top;
-        const g = P.g = P.b.cloneNode(true); g.classList.add("dragbox"); g.classList.remove("used","sel"); g.style.width = r.width+"px"; g.setAttribute("aria-hidden","true"); if(id&&P.what.picks.length>1) g.insertAdjacentHTML("beforeend",'<span class="cnt">'+P.what.picks.length+'</span>'); root.append(g);
-        qa(".sbox",$("ptray")).forEach(x=>{ if(id&&P.what.picks.includes(x.dataset.new)) x.classList.add("dragsrc"); }); P.b.classList.add("dragsrc"); root.classList.add("dragging"); try{ P.b.setPointerCapture(P.id); }catch(x){} roll(); }
-      e.preventDefault(); P.g.style.transform = "translate("+(P.x-P.dx)+"px,"+(P.y-P.dy)+"px) rotate(2deg)"; aim(); },{passive:false});
-    addEventListener("pointerup",e=>{ if(P&&e.pointerId===P.id) end(true); }); addEventListener("pointercancel",e=>{ if(P&&e.pointerId===P.id) end(false); }); addEventListener("blur",()=>end(false));
-    addEventListener("keydown",e=>{ if(e.key!=="Escape"||view!=="plan") return; if(P) end(false); else if(SEL||AT){ SEL = AT = null; draw(); } });
-    root.addEventListener("dragstart",e=>e.preventDefault()); root.addEventListener("contextmenu",e=>{ if(P||e.target.closest(".sbox")&&matchMedia("(pointer:coarse)").matches) e.preventDefault(); }); })();
+  /* ---- dragging ---- */
+  const PULL = planDrag({root,board:$("pboard"),tray:$("ptray"),strip:$("pstrip"),narrow,
+    box:b=>{ if(b.dataset.key) return {key:b.dataset.key}; const id = b.dataset.new, p = SEL&&SEL.picks||[], picks = p.includes(id)?p:[id]; return {picks,n:picks.length,els:qa(".sbox",$("ptray")).filter(x=>picks.includes(x.dataset.new))}; },
+    off:w=>off(w.key), put:(w,d,b,bf)=>putAll(w,d,b,bf)>0, label:preview, draw, busy:on=>{ DG = on; if(on){ SEL = AT = null; $("pmsg").hidden = true; $("pbody").classList.remove("arm"); } },
+    day:d=>{ D = d; qa(".pday",$("pboard")).forEach((s,k)=>s.classList.toggle("on",ahead(W+k)===d)); [...$("pstrip").children].forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.day===d))); },
+    edge:()=>{ const r = root.getBoundingClientRect(); return narrow()?[$("pstrip").getBoundingClientRect().bottom-20,$("ptray").getBoundingClientRect().top]:[r.top,r.bottom]; }, roll:px=>{ const y = root.scrollTop; root.scrollTo({top:y+px,behavior:"instant"}); return root.scrollTop!==y; }});
+  addEventListener("keydown",e=>{ if(e.key!=="Escape"||view!=="plan") return; if(PULL.on()) PULL.cancel(); else if(SEL||AT){ SEL = AT = null; draw(); } });
   addEventListener("resize",()=>{ if(view==="plan"&&!DG) draw(); });
   /* ---- Home: what is planned for today ---- */
   let homeSig = "";
