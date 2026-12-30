@@ -1949,6 +1949,21 @@ h2.vt{margin:0 0 4px;font-size:28px;font-weight:800;letter-spacing:-.01em}
 #v-plan.ask .ppick b{font-size:18px}
 @media (max-width:720px){:is(#v-plan,#v-tplan) .pask h2.vt{font-size:23px}.ppick{gap:8px;margin:8px 0 12px}.ppick button{min-height:54px;gap:9px;padding:8px 11px;border-radius:15px}.ppick .ic{font-size:20px}.ppick b{font-size:13.5px}.ppick small{font-size:11px}#v-plan.ask .ppick b{font-size:16px}}
 @media (max-width:385px){:is(#v-plan,#v-tplan) .pask h2.vt{font-size:20px;letter-spacing:-.025em}.ppick button{padding:7px 9px;gap:7px}.ppick b{font-size:12.5px;letter-spacing:-.01em}}
+/* ---------- missed: its time is over and it is not done ---------- */
+@keyframes planMiss{0%,100%{box-shadow:0 0 0 2px var(--panel),0 0 0 4px #ef4444,0 0 7px 4px rgba(239,68,68,.45)}50%{box-shadow:0 0 0 2px var(--panel),0 0 0 4px #ef4444,0 0 20px 9px rgba(239,68,68,.8)}}
+@keyframes planMissIn{0%,100%{box-shadow:inset 0 0 0 2.5px rgba(239,68,68,.75)}50%{box-shadow:inset 0 0 0 2.5px #ef4444,inset 0 0 18px 4px rgba(239,68,68,.5)}}
+:is(#v-plan,#v-tplan) .put.miss{animation:planMiss 2s ease-in-out infinite;z-index:1}
+:is(#v-plan,#v-tplan) .tboxes .sbox.miss:not([aria-pressed=true]),:is(#v-plan,#v-tplan) .plate{animation:planMissIn 2s ease-in-out infinite}
+:is(#v-plan,#v-tplan) .msd{align-self:flex-start;width:fit-content;padding:1px 8px;border-radius:9px;background:#fff;color:#b91c1c!important;font-size:10.5px!important;font-weight:800!important;opacity:1!important}
+:is(#v-plan,#v-tplan) .pstrip em i.mi{background:#ef4444!important}
+:is(#v-plan,#v-tplan) .pstrip button:has(.mi){opacity:1}
+:is(#planHome,#tplanHome) .bk.miss{animation:planMiss 2s ease-in-out infinite}
+.mtx{display:block;margin-top:3px;color:color-mix(in srgb,#ef4444 78%,var(--ink));font-weight:800}
+.nvb{position:absolute;top:3px;left:calc(50% + 5px);min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:#dc2626;color:#fff;font:800 11px/18px system-ui,sans-serif;text-align:center;box-shadow:0 0 0 2px var(--panel);pointer-events:none}
+.nvb[hidden]{display:none}
+@media (max-width:999px){:is(#v-plan,#v-tplan) .plate{margin-bottom:12px}}
+@media (prefers-reduced-motion:reduce){:is(#v-plan,#v-tplan) .put.miss,:is(#planHome,#tplanHome) .bk.miss{box-shadow:0 0 0 2px var(--panel),0 0 0 4px #ef4444,0 0 14px 6px rgba(239,68,68,.6)!important}:is(#v-plan,#v-tplan) .tboxes .sbox.miss,:is(#v-plan,#v-tplan) .plate{box-shadow:inset 0 0 0 2.5px #ef4444!important}}
+.ppick small.mi{color:color-mix(in srgb,#ef4444 78%,var(--ink));font-weight:800}.ppick [aria-pressed=true] small.mi{color:#ffd9d4}
 </style>
 </head>
 <body>
@@ -9344,28 +9359,42 @@ const PLAN = (()=>{
       for(let b=0;b<3;b++){ at = Math.max(at,hs[b]); days[d].filter(x=>x.h===undefined&&x.b===b).sort((p,q)=>p.o-q.o||(p.key<q.key?-1:1)).forEach(x=>{ own.forEach(y=>{ if(at<y.to&&at+x.len>y.from) at = y.to; }); x.from = at; at = x.to = at+x.len; }); } }
     return xs;
   }
+  /* a box is on a day only once. Copies made by an older version are dropped: the ticked one stays, then the one with its own time, then the first */
+  let extra = [], NOTE = null, noteT = 0, last = [], moved = [];
+  const kind = x=>x.s+"|"+x.k+"|"+(x.c?1:0)+"|"+(x.f?1:0), rank = x=>[x.x===1?0:1,x.done?0:1,x.h!==undefined?0:1,x.b,x.o,x.key];
+  function once(xs){
+    const by = new Map(), drop = [], before = (p,q)=>{ const a = rank(p), b = rank(q); for(let k=0;k<a.length;k++) if(a[k]!==b[k]) return a[k]<b[k]; return true; };
+    xs.forEach(x=>{ const u = x.d+"|"+kind(x), y = by.get(u); if(!y) by.set(u,x); else if(before(y,x)) drop.push(x.key); else{ drop.push(y.key); by.set(u,x); } }); if(!sim) extra = drop; return drop.length?xs.filter(x=>!drop.includes(x.key)):xs;
+  }
+  /* missed = not done when its own end time has passed, or, with an automatic time, when the next part of the day has started. p = when it was put there: something planned for an hour that was already over has until the end of the day */
+  const missed = (x,hs)=>{ if(x.done) return false; const D = new Date(x.d+"T00:00").getTime(), e = x.h!==undefined?x.to:Math.max(x.to,x.b<2?hs[x.b+1]:1440), end = D+e*6e4; return Date.now()>=((x.p||0)>=end?D+Math.max(e,1440)*6e4:end); };
   function all(){
     seen = {}; const p = read(), xs = Object.keys(p.i).filter(k=>okBox(p.i[k])).map(k=>{ const x = Object.assign({},p.i[k],{key:k}); x.n = count(x.s,x.k,x.c); x.done = x.x!==undefined?!!x.x:!x.f&&x.n.d>=x.n.t; return x; });
-    return timed(xs,conf(p.me)).sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.b-b.b||a.from-b.from||a.o-b.o||(a.key<b.key?-1:1));
+    const cf = conf(p.me), ys = timed(once(xs),cf); ys.forEach(x=>{ x.miss = missed(x,cf.hs); }); return ys.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.b-b.b||a.from-b.from||a.o-b.o||(a.key<b.key?-1:1));
   }
   /* what = {id} a new box, or {key} one that is on the plan. before = the box it goes in front of. b<0 = the emptiest time of that day */
   function put(what,d,b,before){
     const L = all(); if(d<ahead(0)) return false; if(b<0){ const n = [0,1,2].map(y=>L.filter(x=>x.d===d&&x.b===y&&x.key!==what.key).length); b = n.indexOf(Math.min(...n)); }
-    const old = what.key&&L.find(x=>x.key===what.key), w = old||(what.id&&unbid(what.id)); if(!w) return false;
-    const xs = L.filter(x=>x.d===d&&x.b===b&&x.key!==what.key); if(xs.some(x=>x.s===w.s&&x.k===w.k&&!x.c===!w.c)){ if(!sim) pgToast(esc(fullName(w))+" is already there"); return false; }
+    let old = what.key&&L.find(x=>x.key===what.key), gone = ""; const w = old||(what.id&&unbid(what.id)); if(!w) return false;
+    const n0 = count(w.s,w.k,w.c), u = old?kind(old):kind({s:w.s,k:w.k,c:w.c,f:n0.d>=n0.t}), same = L.filter(x=>x!==old&&kind(x)===u), here = same.find(x=>x.d===d);
+    if(here&&(here.done||!old&&here.b===b)){ if(!sim) pgToast(esc(fullName(w))+" is already there"); return false; }
+    if(here){ if(old) gone = here.key; else old = here; }
+    else if(!old){ /* it waits on another day already: it moves, it is not copied */ const q = same.filter(x=>!x.done), m = q.find(x=>x.d>=ahead(0))||q[q.length-1]; if(m){ old = m; if(m.d>=ahead(0)) moved.push({key:m.key,rec:Object.assign({},read().i[m.key]),name:fullName(m)}); } }
+    const xs = L.filter(x=>x.d===d&&x.b===b&&x!==old&&x.key!==gone);
     const p = before?xs.findIndex(x=>x.key===before):-1, at = p<0?xs.length:p, free = y=>y.h===undefined, lo = xs.slice(0,at).filter(free).pop(), hi = xs.slice(at).find(free), o = !lo&&!hi?1:!lo?hi.o-1:!hi?lo.o+1:(lo.o+hi.o)/2;
-    if(old) write(m=>{ const r = m.i[old.key]; if(!r) return; if(!(old.h!==undefined&&old.d!==d&&old.b===b)) delete r.h; /* its own time stays when it only goes to another day */ Object.assign(r,{d,b,o}); });
-    else{ const n = count(w.s,w.k,w.c), x = {d,b,s:w.s,k:w.k,o}, cut = pgDaysAgo(120); if(w.c) x.c = 1; if(n.d>=n.t) x.f = 1; write(m=>{ Object.keys(m.i).forEach(k=>{ if(!(m.i[k].d>=cut)) delete m.i[k]; }); m.i[Date.now().toString(36)+Math.random().toString(36).slice(2,6)] = x; }); }
-    return true;
+    if(old) write(m=>{ const r = m.i[old.key]; if(!r) return; if(gone) delete m.i[gone]; if(!(old.h!==undefined&&old.d!==d&&old.b===b)) delete r.h; /* its own time stays when it only goes to another day */ if(r.d!==d||r.b!==b) r.p = Date.now(); Object.assign(r,{d,b,o}); });
+    else{ const n = n0, id = Date.now().toString(36)+Math.random().toString(36).slice(2,6), x = {d,b,s:w.s,k:w.k,o,p:Date.now()}, cut = pgDaysAgo(120); old = {key:id}; if(w.c) x.c = 1; if(n.d>=n.t) x.f = 1; write(m=>{ Object.keys(m.i).forEach(k=>{ if(!(m.i[k].d>=cut)) delete m.i[k]; }); m.i[id] = x; }); }
+    last.push(old.key); return true;
   }
   function putAll(sel,d,b,before){
-    let n = 0; if(sel.key) n = put(sel,d,b,before)?1:0; else sel.picks.forEach(id=>{ if(put({id},d,b,before)) n++; });
-    if(!sim&&n&&d!==D&&narrow()) pgToast((n>1?n+" sets":esc(sel.key?fullName(read().i[sel.key]):fullName(unbid(sel.picks[0]))))+" → "+esc(d===ahead(0)?"Today":dLab(d,{weekday:"short",month:"short",day:"numeric"})));
+    let n = 0; last = []; moved = []; if(sel.key) n = put(sel,d,b,before)?1:0; else sel.picks.forEach(id=>{ if(put({id},d,b,before)) n++; });
+    if(!sim){ clearTimeout(noteT); NOTE = moved.length?moved:null; if(NOTE) noteT = setTimeout(()=>{ NOTE = null; later(); },12000); }
+    if(!sim&&n&&!moved.length&&d!==D&&narrow()) pgToast((n>1?n+" sets":esc(sel.key?fullName(read().i[sel.key]):fullName(unbid(sel.picks[0]))))+" → "+esc(d===ahead(0)?"Today":dLab(d,{weekday:"short",month:"short",day:"numeric"})));
     return n;
   }
   /* the time the boxes would get, tried out on a copy of the plan */
   function preview(what,d,b,before){
-    sim = JSON.parse(JSON.stringify(read())); const had = new Set(Object.keys(sim.i)); try{ if(!putAll(what,d,b,before)) return "Already there"; const L = all().filter(x=>what.key?x.key===what.key:!had.has(x.key)); return (L.length>1?L.length+" sets · ":"")+span(Math.min(...L.map(x=>x.from)),Math.max(...L.map(x=>x.to))); }finally{ sim = null; }
+    sim = JSON.parse(JSON.stringify(read())); const had = new Set(Object.keys(sim.i)); try{ if(!putAll(what,d,b,before)) return "Already there"; const L = all().filter(x=>last.includes(x.key)); return (!what.key&&L.every(x=>had.has(x.key))?"Moves · ":"")+(L.length>1?L.length+" sets · ":"")+span(Math.min(...L.map(x=>x.from)),Math.max(...L.map(x=>x.to))); }finally{ sim = null; }
   }
   const off = key=>write(m=>{ delete m.i[key]; });
   function start(x){
@@ -9376,8 +9405,9 @@ const PLAN = (()=>{
   const boxes = n=>n===1?"1 set":n+" sets", barH = (a,t)=>'<div class="bar thin"><i class="f" style="width:'+(t?100*a/t:0)+'%"></i></div>';
   function draw(){
     if(DG) return; const ai = document.activeElement; if(ai&&ai.matches("#pboard input")) return; clearTimeout(waitT);
-    const now = ahead(0), L = all(), cf = setNow(); if(!D||D<ahead(W)||D>ahead(W+6)) D = ahead(W); if(CH===null) CH = gm6();
+    const now = ahead(0), L = all(), cf = setNow(); if(extra.length){ const ks = extra; extra = []; write(m=>ks.forEach(k=>{ delete m.i[k]; })); } if(!D||D<ahead(W)||D>ahead(W+6)) D = ahead(W); if(CH===null) CH = gm6();
     if(SEL&&SEL.key&&!L.some(x=>x.key===SEL.key)) SEL = null; if(SEL&&SEL.picks&&!SEL.picks.length) SEL = null;
+    if(SEL||AT||NOTE&&!NOTE.some(q=>L.some(x=>x.key===q.key))) NOTE = null;
     const fk = ai&&ai.dataset?ai.dataset.fk:"", tb = $("ptray").querySelector(".tboxes"), sx = tb?tb.scrollLeft:0, cx = tb?$("ptray").querySelector(".setchips").scrollLeft:0;
     const days = [0,1,2,3,4,5,6].map(k=>ahead(W+k)), wk = L.filter(x=>x.d>=days[0]&&x.d<=days[6]), picks = SEL&&SEL.picks||[];
     /* the sets to plan */
@@ -9386,30 +9416,30 @@ const PLAN = (()=>{
         return '<button type="button" class="setchip" data-book="'+s+'" data-fk="g'+s+'" aria-pressed="'+(s===B)+'">BR '+s+'<small>'+n+'/'+q.length+'</small>'+(pk?'<em>'+pk+'</em>':'')+'</button>'; }).join("")+'</div><span class="thint">planned / sets</span></div><div class="tboxes">'+
       (B==="6"?'<button type="button" class="sbox tool" data-a="mode" data-fk="mode"><b>'+(CH?"Show Sets A–H":"Show Chapters")+'</b><small>'+(CH?"8 sets":"15 chapters")+'</small></button>':'')+
       (todo.length>1?'<button type="button" class="sbox tool" data-a="every" data-fk="every" aria-pressed="'+allOn+'"><b>'+(allOn?"Unpick all":"Pick all "+todo.length)+'</b><small>'+(todo.length<ks.length?"not planned yet":"of Book Review "+B)+'</small></button>':'')+
-      ks.map(k=>{ const n = count(B,k,c), o = on(B,k,c), nx = o.filter(x=>x.d>=now)[0], id = bid(B,k,c), pk = picks.includes(id);
-        return '<button type="button" class="sbox'+(o.length?" used":"")+'" data-new="'+id+'" data-fk="n'+id+'" aria-pressed="'+pk+'" style="--c:'+CO[B]+'"><span class="no" aria-hidden="true">'+(c?B:k)+'</span><b>'+esc(setName(B,k,c))+'</b><small>'+(n.d>=n.t?(nx?"All answered":n.t+" · all answered"):n.d?NUM(n.t-n.d)+(nx?" left":" of "+n.t+" left"):n.t+(nx?"":" questions"))+(nx?" · "+(nx.d===now?"today":dLab(nx.d,{month:"short",day:"numeric"})):"")+'</small><i class="pp"><i style="width:'+100*n.d/n.t+'%"></i></i></button>'; }).join("")+'</div>';
+      ks.map(k=>{ const n = count(B,k,c), o = on(B,k,c), nx = o.filter(x=>x.d>=now)[0], ms = o.some(x=>!x.done&&!x.miss)?null:L.filter(x=>x.s===B&&x.k===k&&!x.c===!c&&x.miss).pop(), id = bid(B,k,c), pk = picks.includes(id);
+        return '<button type="button" class="sbox'+(ms?" miss":o.length?" used":"")+'" data-new="'+id+'" data-fk="n'+id+'" aria-pressed="'+pk+'" style="--c:'+CO[B]+'"><span class="no" aria-hidden="true">'+(c?B:k)+'</span><b>'+esc(setName(B,k,c))+'</b><small>'+(n.d>=n.t?(nx?"All answered":n.t+" · all answered"):n.d?NUM(n.t-n.d)+(nx?" left":" of "+n.t+" left"):n.t+(nx?"":" questions"))+(ms?" · missed "+(ms.d===now?"today":dLab(ms.d,{month:"short",day:"numeric"})):nx?" · "+(nx.d===now?"today":dLab(nx.d,{month:"short",day:"numeric"})):"")+'</small><i class="pp"><i style="width:'+100*n.d/n.t+'%"></i></i></button>'; }).join("")+'</div>';
     $("ptray").querySelector(".tboxes").scrollLeft = sx; $("ptray").querySelector(".setchips").scrollLeft = cx;
     /* left over from earlier days */
-    const late = L.filter(x=>x.d<now&&!x.done), lb = $("plate"); lb.hidden = !late.length; if(late.length) lb.innerHTML = '<span><b>'+boxes(late.length)+'</b> from earlier days '+(late.length===1?"isn't":"aren't")+' done yet.</span><button type="button" class="bk sm pri" data-fk="late" data-a="late">Move to today</button>';
+    const late = L.filter(x=>x.d<now&&!x.done), lb = $("plate"); lb.hidden = !late.length; if(late.length) lb.innerHTML = '<span>⚠️ <b>You missed '+boxes(late.length)+'</b> from earlier days.</span><button type="button" class="bk sm pri" data-fk="late" data-a="late">Move to today</button>';
     const Q = xs=>xs.reduce((s,x)=>s+x.n.t,0), goal = pgGoal(), arm = !!SEL;
     $("prange").textContent = dLab(days[0],{month:"short",day:"numeric"})+" – "+dLab(days[6],{month:"short",day:"numeric"}); $("pnow").hidden = !W; $("pclear").hidden = !wk.some(x=>!x.done);
     $("psum").textContent = wk.length?boxes(wk.length)+" · "+NUM(Q(wk))+" questions · "+wk.filter(x=>x.done).length+" done":"Nothing planned here yet";
-    $("pstrip").innerHTML = days.map(d=>{ const xs = wk.filter(x=>x.d===d); return '<button type="button" data-day="'+d+'" data-fk="p'+d+'" class="'+(d===now?"now":"")+(d<now?" past":"")+'" aria-pressed="'+(d===D)+'" aria-label="'+esc(dFull(d))+", "+boxes(xs.length)+'"><span>'+dLab(d,{weekday:"short"})+'</span><b>'+(+d.slice(8))+'</b><em>'+xs.slice(0,4).map(x=>'<i class="'+(x.done?"ok":"")+'"></i>').join("")+'</em></button>'; }).join("");
-    const card = x=>{ const sel = SEL&&SEL.key===x.key; return '<div class="sbox put'+(x.done?" fin":"")+(sel?" sel":"")+'" data-key="'+x.key+'" style="--c:'+CO[x.s]+'"><span class="grip2" aria-hidden="true"></span><button type="button" class="tick" role="checkbox" aria-checked="'+x.done+'" data-a="tick" data-fk="t'+x.key+'" aria-label="'+esc(fullName(x))+' done"></button>'+
-      '<button type="button" class="nm" data-a="pick" data-fk="k'+x.key+'" aria-expanded="'+!!sel+'"><small class="tm'+(x.clash?" clash":"")+'">'+(x.clash?"⚠ ":"")+span(x.from,x.to)+'</small><b>'+esc(fullName(x))+'</b><small>'+(x.n.d&&x.n.d<x.n.t?NUM(x.n.t-x.n.d)+" of "+x.n.t+" left":x.n.t+" questions")+'</small></button>'+
+    $("pstrip").innerHTML = days.map(d=>{ const xs = wk.filter(x=>x.d===d); return '<button type="button" data-day="'+d+'" data-fk="p'+d+'" class="'+(d===now?"now":"")+(d<now?" past":"")+'" aria-pressed="'+(d===D)+'" aria-label="'+esc(dFull(d))+", "+boxes(xs.length)+'"><span>'+dLab(d,{weekday:"short"})+'</span><b>'+(+d.slice(8))+'</b><em>'+xs.slice(0,4).map(x=>'<i class="'+(x.done?"ok":x.miss?"mi":"")+'"></i>').join("")+'</em></button>'; }).join("");
+    const card = x=>{ const sel = SEL&&SEL.key===x.key; return '<div class="sbox put'+(x.done?" fin":x.miss?" miss":"")+(sel?" sel":"")+'" data-key="'+x.key+'" style="--c:'+CO[x.s]+'"><span class="grip2" aria-hidden="true"></span><button type="button" class="tick" role="checkbox" aria-checked="'+x.done+'" data-a="tick" data-fk="t'+x.key+'" aria-label="'+esc(fullName(x))+' done"></button>'+
+      '<button type="button" class="nm" data-a="pick" data-fk="k'+x.key+'" aria-expanded="'+!!sel+'">'+(x.miss?'<small class="msd">Missed</small>':'')+'<small class="tm'+(x.clash?" clash":"")+'">'+(x.clash?"⚠ ":"")+span(x.from,x.to)+'</small><b>'+esc(fullName(x))+'</b><small>'+(x.n.d&&x.n.d<x.n.t?NUM(x.n.t-x.n.d)+" of "+x.n.t+" left":x.n.t+" questions")+'</small></button>'+
       (sel?'<div class="pact"><label>From<input type="time" data-t="h" data-v="'+hhmm(x.from)+'" value="'+hhmm(x.from)+'"></label><label>To<input type="time" data-t="m" data-v="'+hhmm(x.to)+'" value="'+hhmm(x.to)+'"></label>'+(x.clash?'<p>Same time as another set.</p>':'')+(x.h!==undefined||x.m?'<button type="button" class="auto" data-a="auto" data-fk="u'+x.key+'">Use automatic time</button>':'')+'<button type="button" data-a="go" data-fk="s'+x.key+'">▶ Start</button><button type="button" data-a="off" data-fk="r'+x.key+'">Remove</button></div>':'')+
       '<i class="pp"><i style="width:'+(x.done?100:100*x.n.d/x.n.t)+'%"></i></i></div>'; };
     $("pboard").innerHTML = PB.map((b,k)=>'<span class="plab" style="grid-row:'+(k+2)+'" aria-hidden="true">'+b+'<small>'+clock1(cf.hs[k])+'</small></span>').join("")+days.map((d,n)=>{ const xs = wk.filter(x=>x.d===d), q = Q(xs), past = d<now;
       return '<section class="pday'+(d===D?" on":"")+(d===now?" now":"")+(past?" past":"")+'" style="--n:'+(n+2)+'" aria-label="'+esc(dFull(d))+'"><header'+(past?'':' data-day="'+d+'"')+'><h3><span class="s">'+(d===now?"Today":dLab(d,{weekday:"short"}))+' <b>'+(+d.slice(8))+'</b></span><span class="l">'+esc(dFull(d))+'</span></h3><small>'+(xs.length?NUM(q)+" questions"+(q>=goal?' <span class="ok">✓ goal</span>':''):past?"":"Free")+'</small>'+barH(xs.filter(x=>x.done).length,xs.length)+'</header>'+
         PB.map((b,k)=>{ const at = AT&&AT.d===d&&AT.b===k; return '<div class="pslot'+(at?" at":"")+'"'+(past?'':' data-slot="'+d+'|'+k+'"')+'><span class="lb">'+b+'<small>from '+clock1(cf.hs[k])+'</small></span>'+xs.filter(x=>x.b===k).map(card).join("")+
           (past?'':'<button type="button" class="padd" data-a="add" data-fk="a'+d+k+'" aria-label="'+(arm?"Place in ":"Add to ")+esc(dFull(d))+" "+b.toLowerCase()+'">'+(arm?"Place here":at?"Tap a set":!L.length&&d===now&&!k?"Drag a set here":"+")+'</button>')+'</div>'; }).join("")+'</section>'; }).join("");
-    $("pbody").classList.toggle("arm",arm); const m = $("pmsg"); m.hidden = !(picks.length||AT); m.lastElementChild.textContent = AT?"Done":"Cancel"; if(SEL||AT){ const t = document.querySelector(".htoast"); if(t) t.classList.remove("on"); }
-    if(!m.hidden) $("pmsgt").textContent = AT?"Tap sets to add them to "+dFull(AT.d)+", "+PB[AT.b].toLowerCase()+".":picks.length===1?fullName(unbid(picks[0]))+" picked. Pick more or tap a time.":picks.length+" sets picked. Now tap a time.";
+    $("pbody").classList.toggle("arm",arm); const m = $("pmsg"); m.hidden = !(picks.length||AT||NOTE); m.lastElementChild.textContent = NOTE?"Keep both":AT?"Done":"Cancel"; m.lastElementChild.dataset.a = NOTE?"both":"esc"; if(SEL||AT){ const t = document.querySelector(".htoast"); if(t) t.classList.remove("on"); }
+    if(!m.hidden) $("pmsgt").textContent = NOTE?(NOTE.length>1?NOTE.length+" sets moved here from other days.":NOTE[0].name+" moved here from "+(NOTE[0].rec.d===now?"today":dLab(NOTE[0].rec.d,{weekday:"short",month:"short",day:"numeric"}))+"."):AT?"Tap sets to add them to "+dFull(AT.d)+", "+PB[AT.b].toLowerCase()+".":picks.length===1?fullName(unbid(picks[0]))+" picked. Pick more or tap a time.":picks.length+" sets picked. Now tap a time.";
     root.style.setProperty("--th",(narrow()?$("ptray").offsetHeight:0)+"px"); document.body.style.setProperty("--th",(narrow()?$("ptray").offsetHeight:0)+"px");
     if(fk){ const e = [...root.querySelectorAll("[data-fk]")].find(x=>x.dataset.fk===fk); if(e) e.focus({preventScroll:true}); }
     sig = mark(); PICK.paint();
   }
-  const mark = ()=>JSON.stringify([ahead(0),J("ptplan",{}),IDS.map(s=>J(BOOKS[s].keys.prog,{})),J("ptprog6",{}),J("ptprog6c",{}),pgGoal()].map(x=>JSON.stringify(x).length+":"+JSON.stringify(x).slice(-60)))+JSON.stringify(J("ptplan",{}));
+  const mark = ()=>all().filter(x=>x.miss).map(x=>x.key).join()+JSON.stringify([ahead(0),J("ptplan",{}),IDS.map(s=>J(BOOKS[s].keys.prog,{})),J("ptprog6",{}),J("ptprog6c",{}),pgGoal()].map(x=>JSON.stringify(x).length+":"+JSON.stringify(x).slice(-60)))+JSON.stringify(J("ptplan",{}));
   /* another device or a book changed something */
   function tick(){ if(!DG&&!down&&sig!==mark()) draw(); }
   /* ---- taps and the keyboard ---- */
@@ -9421,12 +9451,13 @@ const PLAN = (()=>{
     else if(a==="mode"){ CH = !CH; if(SEL&&SEL.picks) SEL.picks = SEL.picks.filter(t=>t[0]!=="6"); draw(); $("ptray").querySelector(".tboxes").scrollLeft = 0; return; }
     else if(a==="every"){ const c = B==="6"&&CH, L = all().filter(y=>y.d>=ahead(0)||y.done), ids = Object.keys(sizes(B,c)).filter(k=>!L.some(y=>y.s===B&&y.k===k&&!y.c===!c)).map(k=>bid(B,k,c)); if(AT) fly = putAll({picks:ids},AT.d,AT.b)&&from(); else{ const p = SEL&&SEL.picks||[], had = ids.every(t=>p.includes(t)); SEL = {picks:p.filter(t=>!ids.includes(t)).concat(had?[]:ids)}; } }
     else if(b&&b.dataset.new){ const id = b.dataset.new; if(AT) fly = putAll({picks:[id]},AT.d,AT.b)&&from(); else{ const p = SEL&&SEL.picks||[]; SEL = {picks:p.includes(id)?p.filter(t=>t!==id):p.concat(id)}; } }
-    else if(a==="late"){ const now = ahead(0), ks = all().filter(y=>y.d<now&&!y.done).map(y=>y.key); write(m=>ks.forEach(k=>{ m.i[k].d = now; })); W = 0; D = now; }
+    else if(a==="late"){ const now = ahead(0), xs = all(), has = new Set(xs.filter(y=>y.d===now).map(kind)); write(m=>xs.filter(y=>y.d<now&&!y.done).forEach(y=>{ const u = kind(y); if(has.has(u)) delete m.i[y.key]; else{ has.add(u); m.i[y.key].d = now; m.i[y.key].p = Date.now(); } })); W = 0; D = now; }
     else if(a==="tick"&&x) write(m=>{ m.i[x.key].x = x.done?0:1; });
     else if(a==="go"&&x){ SEL = null; return start(x); }
-    else if(a==="auto"&&x) write(m=>{ const r = m.i[x.key]; delete r.h; delete r.m; r.b = x.b; });
+    else if(a==="auto"&&x) write(m=>{ const r = m.i[x.key]; delete r.h; delete r.m; r.b = x.b; r.p = Date.now(); });
     else if(a==="off"&&x){ SEL = null; off(x.key); }
     else if(a==="pick"&&x&&!fresh){ AT = null; SEL = SEL&&SEL.key===x.key?null:{key:x.key}; draw(); const el = SEL&&$("pboard").querySelector(".put.sel"); if(el) el.scrollIntoView({block:"nearest",behavior:"smooth"}); return; }
+    else if(a==="both"&&NOTE){ const n = NOTE; NOTE = null; write(m=>n.forEach(q=>{ m.i[Date.now().toString(36)+Math.random().toString(36).slice(2,6)] = q.rec; })); }
     else if(a==="esc") SEL = AT = null;
     else if(b&&b.parentElement===$("pstrip")) D = b.dataset.day;
     else if(slot&&SEL){ if(SEL.key&&pt&&pt.dataset.key===SEL.key) return; const [d,k] = slot.dataset.slot.split("|"), w = SEL; SEL = null; fly = putAll(w,d,+k)&&from(); }
@@ -9441,7 +9472,7 @@ const PLAN = (()=>{
   /* ---- times. A time on a box is saved when its field is left, so the picker of a phone is never closed while it is in use ---- */
   function timeOf(e){
     const el = e.target, pt = el.closest(".put"), x = pt&&all().find(y=>y.key===pt.dataset.key); if(!x) return; const v = mins(el.value); if(v===mins(el.dataset.v)) return;
-    const bad = ()=>{ el.value = el.dataset.v; }; if(v===null) return bad(); const set = c=>write(m=>{ if(m.i[x.key]) Object.assign(m.i[x.key],c); });
+    const bad = ()=>{ el.value = el.dataset.v; }; if(v===null) return bad(); const set = c=>write(m=>{ if(m.i[x.key]) Object.assign(m.i[x.key],c,{p:Date.now()}); });
     if(el.dataset.t==="h") set({h:v,b:partOf(v,setNow().hs),m:x.len}); else{ const n = (v-x.from%1440+1440)%1440; if(n<5||n>720){ pgToast("The end has to be after the start"); return bad(); } set({m:n}); }
     const y = all().find(q=>q.key===x.key); pt.querySelectorAll("input").forEach(i=>{ i.value = i.dataset.v = hhmm((i.dataset.t==="h"?y.from:y.to)%1440); });
   }
@@ -9465,10 +9496,10 @@ const PLAN = (()=>{
   /* ---- Home: what is planned for today ---- */
   let homeSig = "";
   function home(){
-    const el = $("planHome"), xs = all().filter(x=>x.d===ahead(0)), dn = xs.filter(x=>x.done).length, s = JSON.stringify(xs.map(x=>[x.key,x.done,x.from])); if(s===homeSig&&el.childElementCount) return; homeSig = s;
-    el.innerHTML = '<div class="hic" aria-hidden="true">🗓️</div><div class="tx"><h3>Today\'s plan</h3><p class="hsub">'+(xs.length?dn===xs.length?"All done for today. Nice work!":dn+" of "+xs.length+" done. Tap one to start.":"Nothing planned for today yet.")+'</p></div><div class="allbtns"></div>';
-    const r = el.querySelector(".allbtns"); xs.forEach(x=>{ const b = document.createElement("button"); b.type = "button"; b.className = "bk sm"+(x.done?" isdone":""); b.innerHTML = '<span>'+(x.done?"✓ ":'<small>'+clock1(x.from)+'</small> ')+esc(fullName(x))+'</span>'; b.setAttribute("aria-label",(x.done?"Done: ":"Start ")+fullName(x)); b.addEventListener("click",()=>{ const y = all().find(q=>q.key===x.key); if(y) start(y); }); r.append(b); });
-    const go = document.createElement("button"); go.type = "button"; go.className = "bk sm pri"; go.textContent = xs.length?"Open planner":"Plan my day"; go.addEventListener("click",()=>xs.length?PICK.go("b"):show("plan")); r.append(go);
+    const el = $("planHome"), A = all(), early = A.filter(x=>x.miss&&x.d<ahead(0)).length, xs = A.filter(x=>x.d===ahead(0)), dn = xs.filter(x=>x.done).length, s = JSON.stringify([early,ahead(0)].concat(xs.map(x=>[x.key,x.done,x.from,x.miss]))); if(s===homeSig&&el.childElementCount) return; homeSig = s;
+    el.innerHTML = '<div class="hic" aria-hidden="true">🗓️</div><div class="tx"><h3>Today\'s plan</h3><p class="hsub">'+(xs.length?dn===xs.length?"All done for today. Nice work!":dn+" of "+xs.length+" done. Tap one to start.":"Nothing planned for today yet.")+(early?'<span class="mtx">⚠️ You missed '+boxes(early)+' from earlier days.</span>':'')+'</p></div><div class="allbtns"></div>';
+    const r = el.querySelector(".allbtns"); xs.forEach(x=>{ const b = document.createElement("button"); b.type = "button"; b.className = "bk sm"+(x.done?" isdone":x.miss?" miss":""); b.innerHTML = '<span>'+(x.done?"✓ ":x.miss?'<small>Missed</small> ':'<small>'+clock1(x.from)+'</small> ')+esc(fullName(x))+'</span>'; b.setAttribute("aria-label",(x.done?"Done: ":"Start ")+fullName(x)); b.addEventListener("click",()=>{ const y = all().find(q=>q.key===x.key); if(y) start(y); }); r.append(b); });
+    const go = document.createElement("button"); go.type = "button"; go.className = "bk sm pri"; go.textContent = xs.length?"Open planner":"Plan my day"; go.addEventListener("click",()=>xs.length||early?PICK.go("b"):show("plan")); r.append(go);
   }
   return {draw,tick,home,all,put,start,ahead,read,write};
 })();
@@ -9495,28 +9526,42 @@ const TPLAN = (()=>{
       for(let b=0;b<3;b++){ at = Math.max(at,hs[b]); days[d].filter(x=>x.h===undefined&&x.b===b).sort((p,q)=>p.o-q.o||(p.key<q.key?-1:1)).forEach(x=>{ own.forEach(y=>{ if(at<y.to&&at+x.len>y.from) at = y.to; }); x.from = at; at = x.to = at+x.len; }); } }
     return xs;
   }
+  /* a box is on a day only once. Copies made by an older version are dropped: the ticked one stays, then the one with its own time, then the first */
+  let extra = [], NOTE = null, noteT = 0, last = [], moved = [];
+  const kind = x=>x.s+"|"+x.k+"|"+(x.c?1:0)+"|"+(x.f?1:0), rank = x=>[x.x===1?0:1,x.done?0:1,x.h!==undefined?0:1,x.b,x.o,x.key];
+  function once(xs){
+    const by = new Map(), drop = [], before = (p,q)=>{ const a = rank(p), b = rank(q); for(let k=0;k<a.length;k++) if(a[k]!==b[k]) return a[k]<b[k]; return true; };
+    xs.forEach(x=>{ const u = x.d+"|"+kind(x), y = by.get(u); if(!y) by.set(u,x); else if(before(y,x)) drop.push(x.key); else{ drop.push(y.key); by.set(u,x); } }); if(!sim) extra = drop; return drop.length?xs.filter(x=>!drop.includes(x.key)):xs;
+  }
+  /* missed = not done when its own end time has passed, or, with an automatic time, when the next part of the day has started. p = when it was put there: something planned for an hour that was already over has until the end of the day */
+  const missed = (x,hs)=>{ if(x.done) return false; const D = new Date(x.d+"T00:00").getTime(), e = x.h!==undefined?x.to:Math.max(x.to,x.b<2?hs[x.b+1]:1440), end = D+e*6e4; return Date.now()>=((x.p||0)>=end?D+Math.max(e,1440)*6e4:end); };
   function all(){
     seen = {}; const p = read(), xs = Object.keys(p.i).filter(k=>okBox(p.i[k])).map(k=>{ const x = Object.assign({},p.i[k],{key:k}); x.n = count(x.s,x.k,x.c); x.done = x.x!==undefined?!!x.x:!x.f&&x.n.d>=x.n.t; return x; });
-    return timed(xs,conf(p.me)).sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.b-b.b||a.from-b.from||a.o-b.o||(a.key<b.key?-1:1));
+    const cf = conf(p.me), ys = timed(once(xs),cf); ys.forEach(x=>{ x.miss = missed(x,cf.hs); }); return ys.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.b-b.b||a.from-b.from||a.o-b.o||(a.key<b.key?-1:1));
   }
   /* what = {id} a new box, or {key} one that is on the plan. before = the box it goes in front of. b<0 = the emptiest time of that day */
   function put(what,d,b,before){
     const L = all(); if(d<ahead(0)) return false; if(b<0){ const n = [0,1,2].map(y=>L.filter(x=>x.d===d&&x.b===y&&x.key!==what.key).length); b = n.indexOf(Math.min(...n)); }
-    const old = what.key&&L.find(x=>x.key===what.key), w = old||(what.id&&unbid(what.id)); if(!w) return false;
-    const xs = L.filter(x=>x.d===d&&x.b===b&&x.key!==what.key); if(xs.some(x=>x.s===w.s&&x.k===w.k&&!x.c===!w.c)){ if(!sim) pgToast(esc(fullName(w))+" is already there"); return false; }
+    let old = what.key&&L.find(x=>x.key===what.key), gone = ""; const w = old||(what.id&&unbid(what.id)); if(!w) return false;
+    const n0 = count(w.s,w.k,w.c), u = old?kind(old):kind({s:w.s,k:w.k,c:w.c,f:n0.d>=n0.t}), same = L.filter(x=>x!==old&&kind(x)===u), here = same.find(x=>x.d===d);
+    if(here&&(here.done||!old&&here.b===b)){ if(!sim) pgToast(esc(fullName(w))+" is already there"); return false; }
+    if(here){ if(old) gone = here.key; else old = here; }
+    else if(!old){ /* it waits on another day already: it moves, it is not copied */ const q = same.filter(x=>!x.done), m = q.find(x=>x.d>=ahead(0))||q[q.length-1]; if(m){ old = m; if(m.d>=ahead(0)) moved.push({key:m.key,rec:Object.assign({},read().i[m.key]),name:fullName(m)}); } }
+    const xs = L.filter(x=>x.d===d&&x.b===b&&x!==old&&x.key!==gone);
     const p = before?xs.findIndex(x=>x.key===before):-1, at = p<0?xs.length:p, free = y=>y.h===undefined, lo = xs.slice(0,at).filter(free).pop(), hi = xs.slice(at).find(free), o = !lo&&!hi?1:!lo?hi.o-1:!hi?lo.o+1:(lo.o+hi.o)/2;
-    if(old) write(m=>{ const r = m.i[old.key]; if(!r) return; if(!(old.h!==undefined&&old.d!==d&&old.b===b)) delete r.h; /* its own time stays when it only goes to another day */ Object.assign(r,{d,b,o}); });
-    else{ const n = count(w.s,w.k,w.c), x = {d,b,s:w.s,k:w.k,o}, cut = pgDaysAgo(120); if(w.c) x.c = 1; if(n.d>=n.t) x.f = 1; write(m=>{ Object.keys(m.i).forEach(k=>{ if(!(m.i[k].d>=cut)) delete m.i[k]; }); m.i[Date.now().toString(36)+Math.random().toString(36).slice(2,6)] = x; }); }
-    return true;
+    if(old) write(m=>{ const r = m.i[old.key]; if(!r) return; if(gone) delete m.i[gone]; if(!(old.h!==undefined&&old.d!==d&&old.b===b)) delete r.h; /* its own time stays when it only goes to another day */ if(r.d!==d||r.b!==b) r.p = Date.now(); Object.assign(r,{d,b,o}); });
+    else{ const n = n0, id = Date.now().toString(36)+Math.random().toString(36).slice(2,6), x = {d,b,s:w.s,k:w.k,o,p:Date.now()}, cut = pgDaysAgo(120); old = {key:id}; if(w.c) x.c = 1; if(n.d>=n.t) x.f = 1; write(m=>{ Object.keys(m.i).forEach(k=>{ if(!(m.i[k].d>=cut)) delete m.i[k]; }); m.i[id] = x; }); }
+    last.push(old.key); return true;
   }
   function putAll(sel,d,b,before){
-    let n = 0; if(sel.key) n = put(sel,d,b,before)?1:0; else sel.picks.forEach(id=>{ if(put({id},d,b,before)) n++; });
-    if(!sim&&n&&d!==D&&narrow()) pgToast((n>1?n+" subjects":esc(sel.key?fullName(read().i[sel.key]):fullName(unbid(sel.picks[0]))))+" → "+esc(d===ahead(0)?"Today":dLab(d,{weekday:"short",month:"short",day:"numeric"})));
+    let n = 0; last = []; moved = []; if(sel.key) n = put(sel,d,b,before)?1:0; else sel.picks.forEach(id=>{ if(put({id},d,b,before)) n++; });
+    if(!sim){ clearTimeout(noteT); NOTE = moved.length?moved:null; if(NOTE) noteT = setTimeout(()=>{ NOTE = null; later(); },12000); }
+    if(!sim&&n&&!moved.length&&d!==D&&narrow()) pgToast((n>1?n+" subjects":esc(sel.key?fullName(read().i[sel.key]):fullName(unbid(sel.picks[0]))))+" → "+esc(d===ahead(0)?"Today":dLab(d,{weekday:"short",month:"short",day:"numeric"})));
     return n;
   }
   /* the time the boxes would get, tried out on a copy of the plan */
   function preview(what,d,b,before){
-    sim = JSON.parse(JSON.stringify(read())); const had = new Set(Object.keys(sim.i)); try{ if(!putAll(what,d,b,before)) return "Already there"; const L = all().filter(x=>what.key?x.key===what.key:!had.has(x.key)); return (L.length>1?L.length+" subjects · ":"")+span(Math.min(...L.map(x=>x.from)),Math.max(...L.map(x=>x.to))); }finally{ sim = null; }
+    sim = JSON.parse(JSON.stringify(read())); const had = new Set(Object.keys(sim.i)); try{ if(!putAll(what,d,b,before)) return "Already there"; const L = all().filter(x=>last.includes(x.key)); return (!what.key&&L.every(x=>had.has(x.key))?"Moves · ":"")+(L.length>1?L.length+" subjects · ":"")+span(Math.min(...L.map(x=>x.from)),Math.max(...L.map(x=>x.to))); }finally{ sim = null; }
   }
   const off = key=>write(m=>{ delete m.i[key]; });
   function start(x){
@@ -9526,8 +9571,9 @@ const TPLAN = (()=>{
   const boxes = n=>n===1?"1 subject":n+" subjects", barH = (a,t)=>'<div class="bar thin"><i class="f" style="width:'+(t?100*a/t:0)+'%"></i></div>';
   function draw(){
     if(DG) return; const ai = document.activeElement; if(ai&&ai.matches("#tpboard input")) return; clearTimeout(waitT);
-    const now = ahead(0), L = all(), cf = setNow(); if(!D||D<ahead(W)||D>ahead(W+6)) D = ahead(W); 
+    const now = ahead(0), L = all(), cf = setNow(); if(extra.length){ const ks = extra; extra = []; write(m=>ks.forEach(k=>{ delete m.i[k]; })); } if(!D||D<ahead(W)||D>ahead(W+6)) D = ahead(W); 
     if(SEL&&SEL.key&&!L.some(x=>x.key===SEL.key)) SEL = null; if(SEL&&SEL.picks&&!SEL.picks.length) SEL = null;
+    if(SEL||AT||NOTE&&!NOTE.some(q=>L.some(x=>x.key===q.key))) NOTE = null;
     const fk = ai&&ai.dataset?ai.dataset.fk:"", tb = $("tptray").querySelector(".tboxes"), sx = tb?tb.scrollLeft:0, cx = tb?$("tptray").querySelector(".setchips").scrollLeft:0;
     const days = [0,1,2,3,4,5,6].map(k=>ahead(W+k)), wk = L.filter(x=>x.d>=days[0]&&x.d<=days[6]), picks = SEL&&SEL.picks||[];
     /* the subjects to plan */
@@ -9535,30 +9581,30 @@ const TPLAN = (()=>{
     $("tptray").innerHTML = '<div class="thead"><div class="setchips" role="group" aria-label="Subject group">'+IDS.map(s=>{ const cc = s==="6"&&CH, q = Object.keys(sizes(s,cc)), n = q.filter(k=>on(s,k,cc).length).length, pk = picks.filter(t=>t[0]===s).length;
         return '<button type="button" class="setchip" data-book="'+s+'" data-fk="g'+s+'" aria-pressed="'+(s===B)+'">'+esc(TOPIC.groups[+s])+'<small>'+n+'/'+q.length+'</small>'+(pk?'<em>'+pk+'</em>':'')+'</button>'; }).join("")+'</div><span class="thint">planned / subjects</span></div><div class="tboxes">'+
       (todo.length>1?'<button type="button" class="sbox tool" data-a="every" data-fk="every" aria-pressed="'+allOn+'"><b>'+(allOn?"Unpick all":"Pick all "+todo.length)+'</b><small>'+(todo.length<ks.length?"not planned yet":"in "+esc(TOPIC.groups[+B]))+'</small></button>':'')+
-      ks.map(k=>{ const n = count(B,k,c), o = on(B,k,c), nx = o.filter(x=>x.d>=now)[0], id = bid(B,k,c), pk = picks.includes(id);
-        return '<button type="button" class="sbox'+(o.length?" used":"")+'" data-new="'+id+'" data-fk="n'+id+'" aria-pressed="'+pk+'" style="--c:'+CO(k)+'"><span class="no" aria-hidden="true">'+esc(TM[k].ab)+'</span><b>'+esc(setName(B,k,c))+'</b><small>'+(n.d>=n.t?(nx?"All answered":n.t+" · all answered"):n.d?NUM(n.t-n.d)+(nx?" left":" of "+n.t+" left"):n.t+(nx?"":" questions"))+(nx?" · "+(nx.d===now?"today":dLab(nx.d,{month:"short",day:"numeric"})):"")+'</small><i class="pp"><i style="width:'+100*n.d/n.t+'%"></i></i></button>'; }).join("")+'</div>';
+      ks.map(k=>{ const n = count(B,k,c), o = on(B,k,c), nx = o.filter(x=>x.d>=now)[0], ms = o.some(x=>!x.done&&!x.miss)?null:L.filter(x=>x.s===B&&x.k===k&&!x.c===!c&&x.miss).pop(), id = bid(B,k,c), pk = picks.includes(id);
+        return '<button type="button" class="sbox'+(ms?" miss":o.length?" used":"")+'" data-new="'+id+'" data-fk="n'+id+'" aria-pressed="'+pk+'" style="--c:'+CO(k)+'"><span class="no" aria-hidden="true">'+esc(TM[k].ab)+'</span><b>'+esc(setName(B,k,c))+'</b><small>'+(n.d>=n.t?(nx?"All answered":n.t+" · all answered"):n.d?NUM(n.t-n.d)+(nx?" left":" of "+n.t+" left"):n.t+(nx?"":" questions"))+(ms?" · missed "+(ms.d===now?"today":dLab(ms.d,{month:"short",day:"numeric"})):nx?" · "+(nx.d===now?"today":dLab(nx.d,{month:"short",day:"numeric"})):"")+'</small><i class="pp"><i style="width:'+100*n.d/n.t+'%"></i></i></button>'; }).join("")+'</div>';
     $("tptray").querySelector(".tboxes").scrollLeft = sx; $("tptray").querySelector(".setchips").scrollLeft = cx;
     /* left over from earlier days */
-    const late = L.filter(x=>x.d<now&&!x.done), lb = $("tplate"); lb.hidden = !late.length; if(late.length) lb.innerHTML = '<span><b>'+boxes(late.length)+'</b> from earlier days '+(late.length===1?"isn't":"aren't")+' done yet.</span><button type="button" class="bk sm pri" data-fk="late" data-a="late">Move to today</button>';
+    const late = L.filter(x=>x.d<now&&!x.done), lb = $("tplate"); lb.hidden = !late.length; if(late.length) lb.innerHTML = '<span>⚠️ <b>You missed '+boxes(late.length)+'</b> from earlier days.</span><button type="button" class="bk sm pri" data-fk="late" data-a="late">Move to today</button>';
     const Q = xs=>xs.reduce((s,x)=>s+x.n.t,0), goal = pgGoal(), arm = !!SEL;
     $("tprange").textContent = dLab(days[0],{month:"short",day:"numeric"})+" – "+dLab(days[6],{month:"short",day:"numeric"}); $("tpnow").hidden = !W; $("tpclear").hidden = !wk.some(x=>!x.done);
     $("tpsum").textContent = wk.length?boxes(wk.length)+" · "+NUM(Q(wk))+" questions · "+wk.filter(x=>x.done).length+" done":"Nothing planned here yet";
-    $("tpstrip").innerHTML = days.map(d=>{ const xs = wk.filter(x=>x.d===d); return '<button type="button" data-day="'+d+'" data-fk="p'+d+'" class="'+(d===now?"now":"")+(d<now?" past":"")+'" aria-pressed="'+(d===D)+'" aria-label="'+esc(dFull(d))+", "+boxes(xs.length)+'"><span>'+dLab(d,{weekday:"short"})+'</span><b>'+(+d.slice(8))+'</b><em>'+xs.slice(0,4).map(x=>'<i class="'+(x.done?"ok":"")+'"></i>').join("")+'</em></button>'; }).join("");
-    const card = x=>{ const sel = SEL&&SEL.key===x.key; return '<div class="sbox put'+(x.done?" fin":"")+(sel?" sel":"")+'" data-key="'+x.key+'" style="--c:'+CO(x.k)+'"><span class="grip2" aria-hidden="true"></span><button type="button" class="tick" role="checkbox" aria-checked="'+x.done+'" data-a="tick" data-fk="t'+x.key+'" aria-label="'+esc(fullName(x))+' done"></button>'+
-      '<button type="button" class="nm" data-a="pick" data-fk="k'+x.key+'" aria-expanded="'+!!sel+'"><small class="tm'+(x.clash?" clash":"")+'">'+(x.clash?"⚠ ":"")+span(x.from,x.to)+'</small><b>'+esc(fullName(x))+'</b><small>'+(x.n.d&&x.n.d<x.n.t?NUM(x.n.t-x.n.d)+" of "+x.n.t+" left":x.n.t+" questions")+'</small></button>'+
+    $("tpstrip").innerHTML = days.map(d=>{ const xs = wk.filter(x=>x.d===d); return '<button type="button" data-day="'+d+'" data-fk="p'+d+'" class="'+(d===now?"now":"")+(d<now?" past":"")+'" aria-pressed="'+(d===D)+'" aria-label="'+esc(dFull(d))+", "+boxes(xs.length)+'"><span>'+dLab(d,{weekday:"short"})+'</span><b>'+(+d.slice(8))+'</b><em>'+xs.slice(0,4).map(x=>'<i class="'+(x.done?"ok":x.miss?"mi":"")+'"></i>').join("")+'</em></button>'; }).join("");
+    const card = x=>{ const sel = SEL&&SEL.key===x.key; return '<div class="sbox put'+(x.done?" fin":x.miss?" miss":"")+(sel?" sel":"")+'" data-key="'+x.key+'" style="--c:'+CO(x.k)+'"><span class="grip2" aria-hidden="true"></span><button type="button" class="tick" role="checkbox" aria-checked="'+x.done+'" data-a="tick" data-fk="t'+x.key+'" aria-label="'+esc(fullName(x))+' done"></button>'+
+      '<button type="button" class="nm" data-a="pick" data-fk="k'+x.key+'" aria-expanded="'+!!sel+'">'+(x.miss?'<small class="msd">Missed</small>':'')+'<small class="tm'+(x.clash?" clash":"")+'">'+(x.clash?"⚠ ":"")+span(x.from,x.to)+'</small><b>'+esc(fullName(x))+'</b><small>'+(x.n.d&&x.n.d<x.n.t?NUM(x.n.t-x.n.d)+" of "+x.n.t+" left":x.n.t+" questions")+'</small></button>'+
       (sel?'<div class="pact"><label>From<input type="time" data-t="h" data-v="'+hhmm(x.from)+'" value="'+hhmm(x.from)+'"></label><label>To<input type="time" data-t="m" data-v="'+hhmm(x.to)+'" value="'+hhmm(x.to)+'"></label>'+(x.clash?'<p>Same time as another subject.</p>':'')+(x.h!==undefined||x.m?'<button type="button" class="auto" data-a="auto" data-fk="u'+x.key+'">Use automatic time</button>':'')+'<button type="button" data-a="go" data-fk="s'+x.key+'">▶ Start</button><button type="button" data-a="off" data-fk="r'+x.key+'">Remove</button></div>':'')+
       '<i class="pp"><i style="width:'+(x.done?100:100*x.n.d/x.n.t)+'%"></i></i></div>'; };
     $("tpboard").innerHTML = PB.map((b,k)=>'<span class="plab" style="grid-row:'+(k+2)+'" aria-hidden="true">'+b+'<small>'+clock1(cf.hs[k])+'</small></span>').join("")+days.map((d,n)=>{ const xs = wk.filter(x=>x.d===d), q = Q(xs), past = d<now;
       return '<section class="pday'+(d===D?" on":"")+(d===now?" now":"")+(past?" past":"")+'" style="--n:'+(n+2)+'" aria-label="'+esc(dFull(d))+'"><header'+(past?'':' data-day="'+d+'"')+'><h3><span class="s">'+(d===now?"Today":dLab(d,{weekday:"short"}))+' <b>'+(+d.slice(8))+'</b></span><span class="l">'+esc(dFull(d))+'</span></h3><small>'+(xs.length?NUM(q)+" questions"+(q>=goal?' <span class="ok">✓ goal</span>':''):past?"":"Free")+'</small>'+barH(xs.filter(x=>x.done).length,xs.length)+'</header>'+
         PB.map((b,k)=>{ const at = AT&&AT.d===d&&AT.b===k; return '<div class="pslot'+(at?" at":"")+'"'+(past?'':' data-slot="'+d+'|'+k+'"')+'><span class="lb">'+b+'<small>from '+clock1(cf.hs[k])+'</small></span>'+xs.filter(x=>x.b===k).map(card).join("")+
           (past?'':'<button type="button" class="padd" data-a="add" data-fk="a'+d+k+'" aria-label="'+(arm?"Place in ":"Add to ")+esc(dFull(d))+" "+b.toLowerCase()+'">'+(arm?"Place here":at?"Tap a subject":!L.length&&d===now&&!k?"Drag a subject here":"+")+'</button>')+'</div>'; }).join("")+'</section>'; }).join("");
-    $("tpbody").classList.toggle("arm",arm); const m = $("tpmsg"); m.hidden = !(picks.length||AT); m.lastElementChild.textContent = AT?"Done":"Cancel"; if(SEL||AT){ const t = document.querySelector(".htoast"); if(t) t.classList.remove("on"); }
-    if(!m.hidden) $("tpmsgt").textContent = AT?"Tap subjects to add them to "+dFull(AT.d)+", "+PB[AT.b].toLowerCase()+".":picks.length===1?fullName(unbid(picks[0]))+" picked. Pick more or tap a time.":picks.length+" subjects picked. Now tap a time.";
+    $("tpbody").classList.toggle("arm",arm); const m = $("tpmsg"); m.hidden = !(picks.length||AT||NOTE); m.lastElementChild.textContent = NOTE?"Keep both":AT?"Done":"Cancel"; m.lastElementChild.dataset.a = NOTE?"both":"esc"; if(SEL||AT){ const t = document.querySelector(".htoast"); if(t) t.classList.remove("on"); }
+    if(!m.hidden) $("tpmsgt").textContent = NOTE?(NOTE.length>1?NOTE.length+" subjects moved here from other days.":NOTE[0].name+" moved here from "+(NOTE[0].rec.d===now?"today":dLab(NOTE[0].rec.d,{weekday:"short",month:"short",day:"numeric"}))+"."):AT?"Tap subjects to add them to "+dFull(AT.d)+", "+PB[AT.b].toLowerCase()+".":picks.length===1?fullName(unbid(picks[0]))+" picked. Pick more or tap a time.":picks.length+" subjects picked. Now tap a time.";
     root.style.setProperty("--th",(narrow()?$("tptray").offsetHeight:0)+"px"); document.body.style.setProperty("--th",(narrow()?$("tptray").offsetHeight:0)+"px");
     if(fk){ const e = [...root.querySelectorAll("[data-fk]")].find(x=>x.dataset.fk===fk); if(e) e.focus({preventScroll:true}); }
     sig = mark(); PICK.paint();
   }
-  const mark = ()=>JSON.stringify([ahead(0),J("pttplan",{}),Object.keys(TM).map(k=>J("ptprogT_"+k,0)),pgGoal()].map(x=>JSON.stringify(x).length+":"+JSON.stringify(x).slice(-60)))+JSON.stringify(J("pttplan",{}));
+  const mark = ()=>all().filter(x=>x.miss).map(x=>x.key).join()+JSON.stringify([ahead(0),J("pttplan",{}),Object.keys(TM).map(k=>J("ptprogT_"+k,0)),pgGoal()].map(x=>JSON.stringify(x).length+":"+JSON.stringify(x).slice(-60)))+JSON.stringify(J("pttplan",{}));
   /* another device or a book changed something */
   function tick(){ if(!DG&&!down&&sig!==mark()) draw(); }
   /* ---- taps and the keyboard ---- */
@@ -9569,12 +9615,13 @@ const TPLAN = (()=>{
     if(b&&b.dataset.book){ B = b.dataset.book; draw(); $("tptray").querySelector(".tboxes").scrollLeft = 0; return; }
     else if(a==="every"){ const c = B==="6"&&CH, L = all().filter(y=>y.d>=ahead(0)||y.done), ids = Object.keys(sizes(B,c)).filter(k=>!L.some(y=>y.s===B&&y.k===k&&!y.c===!c)).map(k=>bid(B,k,c)); if(AT) fly = putAll({picks:ids},AT.d,AT.b)&&from(); else{ const p = SEL&&SEL.picks||[], had = ids.every(t=>p.includes(t)); SEL = {picks:p.filter(t=>!ids.includes(t)).concat(had?[]:ids)}; } }
     else if(b&&b.dataset.new){ const id = b.dataset.new; if(AT) fly = putAll({picks:[id]},AT.d,AT.b)&&from(); else{ const p = SEL&&SEL.picks||[]; SEL = {picks:p.includes(id)?p.filter(t=>t!==id):p.concat(id)}; } }
-    else if(a==="late"){ const now = ahead(0), ks = all().filter(y=>y.d<now&&!y.done).map(y=>y.key); write(m=>ks.forEach(k=>{ m.i[k].d = now; })); W = 0; D = now; }
+    else if(a==="late"){ const now = ahead(0), xs = all(), has = new Set(xs.filter(y=>y.d===now).map(kind)); write(m=>xs.filter(y=>y.d<now&&!y.done).forEach(y=>{ const u = kind(y); if(has.has(u)) delete m.i[y.key]; else{ has.add(u); m.i[y.key].d = now; m.i[y.key].p = Date.now(); } })); W = 0; D = now; }
     else if(a==="tick"&&x) write(m=>{ m.i[x.key].x = x.done?0:1; });
     else if(a==="go"&&x){ SEL = null; return start(x); }
-    else if(a==="auto"&&x) write(m=>{ const r = m.i[x.key]; delete r.h; delete r.m; r.b = x.b; });
+    else if(a==="auto"&&x) write(m=>{ const r = m.i[x.key]; delete r.h; delete r.m; r.b = x.b; r.p = Date.now(); });
     else if(a==="off"&&x){ SEL = null; off(x.key); }
     else if(a==="pick"&&x&&!fresh){ AT = null; SEL = SEL&&SEL.key===x.key?null:{key:x.key}; draw(); const el = SEL&&$("tpboard").querySelector(".put.sel"); if(el) el.scrollIntoView({block:"nearest",behavior:"smooth"}); return; }
+    else if(a==="both"&&NOTE){ const n = NOTE; NOTE = null; write(m=>n.forEach(q=>{ m.i[Date.now().toString(36)+Math.random().toString(36).slice(2,6)] = q.rec; })); }
     else if(a==="esc") SEL = AT = null;
     else if(b&&b.parentElement===$("tpstrip")) D = b.dataset.day;
     else if(slot&&SEL){ if(SEL.key&&pt&&pt.dataset.key===SEL.key) return; const [d,k] = slot.dataset.slot.split("|"), w = SEL; SEL = null; fly = putAll(w,d,+k)&&from(); }
@@ -9589,7 +9636,7 @@ const TPLAN = (()=>{
   /* ---- times. A time on a box is saved when its field is left, so the picker of a phone is never closed while it is in use ---- */
   function timeOf(e){
     const el = e.target, pt = el.closest(".put"), x = pt&&all().find(y=>y.key===pt.dataset.key); if(!x) return; const v = mins(el.value); if(v===mins(el.dataset.v)) return;
-    const bad = ()=>{ el.value = el.dataset.v; }; if(v===null) return bad(); const set = c=>write(m=>{ if(m.i[x.key]) Object.assign(m.i[x.key],c); });
+    const bad = ()=>{ el.value = el.dataset.v; }; if(v===null) return bad(); const set = c=>write(m=>{ if(m.i[x.key]) Object.assign(m.i[x.key],c,{p:Date.now()}); });
     if(el.dataset.t==="h") set({h:v,b:partOf(v,setNow().hs),m:x.len}); else{ const n = (v-x.from%1440+1440)%1440; if(n<5||n>720){ pgToast("The end has to be after the start"); return bad(); } set({m:n}); }
     const y = all().find(q=>q.key===x.key); pt.querySelectorAll("input").forEach(i=>{ i.value = i.dataset.v = hhmm((i.dataset.t==="h"?y.from:y.to)%1440); });
   }
@@ -9613,9 +9660,9 @@ const TPLAN = (()=>{
   /* ---- Home: what is planned for today ---- */
   let homeSig = "";
   function home(){
-    const el = $("tplanHome"), xs = all().filter(x=>x.d===ahead(0)), dn = xs.filter(x=>x.done).length, s = JSON.stringify(xs.map(x=>[x.key,x.done,x.from])); if(s===homeSig) return; homeSig = s; el.hidden = !xs.length; if(!xs.length) return;
-    el.innerHTML = '<div class="hic" aria-hidden="true">📚</div><div class="tx"><h3>Today\'s topics</h3><p class="hsub">'+(xs.length?dn===xs.length?"All done for today. Nice work!":dn+" of "+xs.length+" done. Tap one to start.":"Nothing planned for today yet.")+'</p></div><div class="allbtns"></div>';
-    const r = el.querySelector(".allbtns"); xs.forEach(x=>{ const b = document.createElement("button"); b.type = "button"; b.className = "bk sm"+(x.done?" isdone":""); b.innerHTML = '<span>'+(x.done?"✓ ":'<small>'+clock1(x.from)+'</small> ')+esc(fullName(x))+'</span>'; b.setAttribute("aria-label",(x.done?"Done: ":"Start ")+fullName(x)); b.addEventListener("click",()=>{ const y = all().find(q=>q.key===x.key); if(y) start(y); }); r.append(b); });
+    const el = $("tplanHome"), A = all(), early = A.filter(x=>x.miss&&x.d<ahead(0)).length, xs = A.filter(x=>x.d===ahead(0)), dn = xs.filter(x=>x.done).length, s = JSON.stringify([early,ahead(0)].concat(xs.map(x=>[x.key,x.done,x.from,x.miss]))); if(s===homeSig) return; homeSig = s; el.hidden = !xs.length&&!early; if(el.hidden) return;
+    el.innerHTML = '<div class="hic" aria-hidden="true">📚</div><div class="tx"><h3>Today\'s topics</h3><p class="hsub">'+(xs.length?dn===xs.length?"All done for today. Nice work!":dn+" of "+xs.length+" done. Tap one to start.":"Nothing planned for today yet.")+(early?'<span class="mtx">⚠️ You missed '+boxes(early)+' from earlier days.</span>':'')+'</p></div><div class="allbtns"></div>';
+    const r = el.querySelector(".allbtns"); xs.forEach(x=>{ const b = document.createElement("button"); b.type = "button"; b.className = "bk sm"+(x.done?" isdone":x.miss?" miss":""); b.innerHTML = '<span>'+(x.done?"✓ ":x.miss?'<small>Missed</small> ':'<small>'+clock1(x.from)+'</small> ')+esc(fullName(x))+'</span>'; b.setAttribute("aria-label",(x.done?"Done: ":"Start ")+fullName(x)); b.addEventListener("click",()=>{ const y = all().find(q=>q.key===x.key); if(y) start(y); }); r.append(b); });
     const go = document.createElement("button"); go.type = "button"; go.className = "bk sm pri"; go.textContent = xs.length?"Open planner":"Plan my day"; go.addEventListener("click",()=>PICK.go("t")); r.append(go);
   }
   return {draw,tick,home,all,put,start,ahead,read,write};
@@ -9623,14 +9670,17 @@ const TPLAN = (()=>{
 /* ---------- the Planner tab holds two planners: it asks which one, and remembers the answer ---------- */
 const PICK = (()=>{
   const now = ()=>{ const p = store.get("ptplanpick",""); return p==="b"||p==="t"?p:""; };
-  const line = (P,w)=>{ const a = P.ahead(0), z = P.ahead(6), xs = P.all().filter(x=>x.d>=a&&x.d<=z), n = xs.length, d = xs.filter(x=>x.done).length; return !n?"Nothing yet":d===n?"All "+n+" done ✓":n+" "+w+(n===1?"":"s")+" planned"+(d?" · "+d+" done":""); };
+  const line = (P,w)=>{ const a = P.ahead(0), z = P.ahead(6), xs = P.all().filter(x=>x.d>=a&&x.d<=z), n = xs.length, d = xs.filter(x=>x.done).length; const m = P.all().filter(x=>x.miss).length; return m?m+" missed"+(n-xs.filter(x=>x.miss).length?" · "+n+" planned":""):!n?"Nothing yet":d===n?"All "+n+" done ✓":n+" "+w+(n===1?"":"s")+" planned"+(d?" · "+d+" done":""); };
   function paint(){
     const p = now(), t = {b:line(PLAN,"set"),t:line(TPLAN,"subject")}; $("v-plan").classList.toggle("ask",!p);
-    qa("[data-pp]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.pp===p))); qa("[data-pn]").forEach(s=>{ s.textContent = t[s.dataset.pn]; });
+    qa("[data-pp]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.pp===p))); qa("[data-pn]").forEach(s=>{ s.textContent = t[s.dataset.pn]; s.classList.toggle("mi",/missed/.test(s.textContent)); }); badge();
   }
+  /* the number on the Planner tab: missed boxes of both planners */
+  function badge(){ const n = PLAN.all().concat(TPLAN.all()).filter(x=>x.miss).length, b = document.querySelector('.nv[data-go="plan"]'); let e = b.querySelector(".nvb"); if(!e){ e = document.createElement("span"); e.className = "nvb"; e.setAttribute("aria-hidden","true"); b.append(e); } const v = n>9?"9+":String(n); if(e.hidden!==!n) e.hidden = !n; if(e.textContent!==v) e.textContent = v; if(n) b.setAttribute("aria-label","Planner, "+n+" missed"); else b.removeAttribute("aria-label"); }
+  setTimeout(badge,300);
   const go = p=>{ store.set("ptplanpick",p); show("plan"); };
   qa("[data-pp]").forEach(b=>b.addEventListener("click",e=>{ e.stopPropagation(); if(b.dataset.pp===now()) return; go(b.dataset.pp); const n = document.querySelector(".view.on [data-pp="+b.dataset.pp+"]"); if(n) n.focus({preventScroll:true}); }));
-  return {now,paint,go};
+  return {now,paint,go,badge};
 })();
 { const planBaseHome = renderHome; renderHome = function(){ planBaseHome(); PLAN.home(); TPLAN.home(); }; }
 
@@ -9639,7 +9689,7 @@ applyPal(pal); renderFeats(); renderHome(); renderTip();
 tipT = setInterval(()=>{ if(view === "home") renderTip(); },7000);
 window.addEventListener("storage",()=>{ if(view==="home") renderHome(); });
 // keep numbers fresh while a book is open in the background
-setInterval(()=>{ trackDaily(); if(view==="home") renderHome(); else if(view==="library") renderLibrary(); else if(view==="profile") renderProfile(); else if(view==="plan") PLAN.tick(); else if(view==="tplan") TPLAN.tick(); },4000);
+setInterval(()=>{ trackDaily(); PICK.badge(); if(view==="home") renderHome(); else if(view==="library") renderLibrary(); else if(view==="profile") renderProfile(); else if(view==="plan") PLAN.tick(); else if(view==="tplan") TPLAN.tick(); },4000);
 })();
 </scr​ipt>
 </body>
