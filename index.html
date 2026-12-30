@@ -1964,6 +1964,17 @@ h2.vt{margin:0 0 4px;font-size:28px;font-weight:800;letter-spacing:-.01em}
 @media (max-width:999px){:is(#v-plan,#v-tplan) .plate{margin-bottom:12px}}
 @media (prefers-reduced-motion:reduce){:is(#v-plan,#v-tplan) .put.miss,:is(#planHome,#tplanHome) .bk.miss{box-shadow:0 0 0 2px var(--panel),0 0 0 4px #ef4444,0 0 14px 6px rgba(239,68,68,.6)!important}:is(#v-plan,#v-tplan) .tboxes .sbox.miss,:is(#v-plan,#v-tplan) .plate{box-shadow:inset 0 0 0 2.5px #ef4444!important}}
 .ppick small.mi{color:color-mix(in srgb,#ef4444 78%,var(--ink));font-weight:800}.ppick [aria-pressed=true] small.mi{color:#ffd9d4}
+/* ---------- done: the box pops, a shine runs over it, and confetti flies from its tick ---------- */
+@keyframes yayPop{0%{scale:1}22%{scale:.95}50%{scale:1.05}74%{scale:.99}100%{scale:1}}
+@keyframes yayRing{0%{box-shadow:0 0 0 0 rgba(34,197,94,.95),0 0 0 0 rgba(34,197,94,.5)}100%{box-shadow:0 0 0 9px rgba(34,197,94,0),0 0 26px 16px rgba(34,197,94,0)}}
+@keyframes yayTick{0%{scale:.2;rotate:-70deg}55%{scale:1.6;rotate:10deg}100%{scale:1;rotate:0deg}}
+@keyframes yayShine{from{transform:translateX(-130%) skewX(-18deg)}to{transform:translateX(330%) skewX(-18deg)}}
+@keyframes yayLine{from{text-decoration-color:transparent}to{text-decoration-color:currentColor}}
+:is(#v-plan,#v-tplan) .put.yay{animation:yayPop .6s cubic-bezier(.3,.7,.4,1),yayRing .95s ease-out!important;z-index:2}
+:is(#v-plan,#v-tplan) .put.yay .tick::before{animation:yayTick .6s cubic-bezier(.3,1.5,.5,1);background:#22c55e!important;color:#fff!important}
+:is(#v-plan,#v-tplan) .put.yay b{animation:yayLine .7s .15s both}
+.yayshine{position:absolute;top:0;bottom:0;left:0;width:42%;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,255,255,.6),transparent);transform:translateX(-130%);animation:yayShine .85s .12s ease-out both}
+.yaybit{position:fixed;left:0;top:0;z-index:9998;pointer-events:none;will-change:transform,opacity}
 </style>
 </head>
 <body>
@@ -9337,6 +9348,21 @@ function planDrag(o){
    Saved as "ptplan" next to the answers, so it reaches the person's other devices. i = the boxes on the plan, by id:
    d=day, b=0 morning 1 afternoon 2 evening, s=book, k=set, c=1 when k is a chapter of Book Review 6, o=order, h=start set by hand (minutes after midnight), m=length in minutes,
    x=ticked by hand (1 done, 0 not done), f=every question was answered before it was planned, so it is a repeat and only a tick finishes it.   me = {hs: when each part of the day starts, len: minutes per set} ---------- */
+/* ---------- the celebration when something on a plan becomes done: by its tick, or because every question is answered ----------
+   was = what each box was when it was last drawn, tap = the box that was just ticked. Nothing plays for boxes that were done before, or were ticked on another device */
+function planNews(was,xs,tap){return xs.filter(x=>{if(x.x===undefined&&x.n.d===null)return false;const old=was.get(x.key);was.set(x.key,x.done);return x.done&&old===false&&(x.key===tap||x.x===undefined)})}
+function planParty(root,news,xs,say,word){
+  if(!news.length||news.length>3)return;const x=news[0],day=xs.filter(y=>y.d===x.d),dn=day.filter(y=>y.done).length,all=dn===day.length,still=matchMedia("(prefers-reduced-motion: reduce)").matches;
+  say(all?"🎉 Everything "+word(x.d)+" is done!":"✅ Done! "+dn+" of "+day.length+" "+word(x.d));if(still)return;
+  requestAnimationFrame(()=>{let k=0;news.forEach(y=>{const c=[...root.querySelectorAll(".put")].find(e=>e.dataset.key===y.key);if(!c||!c.offsetParent)return;
+      const s=document.createElement("span");s.className="yayshine";c.append(s);c.classList.add("yay");setTimeout(()=>{c.classList.remove("yay");s.remove()},1100);
+      const r=c.querySelector(".tick").getBoundingClientRect(),X=r.left+r.width/2,Y=r.top+r.height/2;if(Y<0||Y>innerHeight)return;k++;planBits(X,Y,all?46:28,getComputedStyle(c).getPropertyValue("--c").trim(),1)});
+    if(all&&k)[.12,.5,.88].forEach((f,n)=>setTimeout(()=>planBits(innerWidth*f,innerHeight*.62,30,"",1.7),220+n*150))})}
+function planBits(X,Y,n,c,far){const cs=["#22c55e","#ffc20e","#ff8a5c","#3fa9f5","#ff5d8f","#a879f2"].concat(c?[c,c]:[]),box=document.createDocumentFragment(),go=[];
+  for(let k=0;k<n;k++){const e=document.createElement("i"),w=6+Math.random()*6,round=Math.random()<.35,a=-Math.PI/2+(Math.random()-.5)*2.5,v=(70+Math.random()*130)*far,dx=Math.cos(a)*v,dy=Math.sin(a)*v,q=(Math.random()-.5)*900;
+    e.className="yaybit";e.setAttribute("aria-hidden","true");e.style.cssText="width:"+w+"px;height:"+(round?w:w*.55)+"px;border-radius:"+(round?"50%":"2px")+";background:"+cs[k%cs.length];box.append(e);
+    go.push(()=>{const at=(x,y,t,s)=>"translate("+(X+x-w/2)+"px,"+(Y+y-w/2)+"px) rotate("+t+"deg) scale("+s+")";e.animate([{transform:at(0,0,0,.3),opacity:1,easing:"cubic-bezier(.1,.7,.4,1)"},{transform:at(dx,dy,q*.5,1),opacity:1,offset:.38,easing:"cubic-bezier(.5,0,.9,.6)"},{transform:at(dx*1.35,dy+150+Math.random()*130,q,.8),opacity:0}],{duration:1000+Math.random()*700,fill:"both"}).onfinish=()=>e.remove()})}
+  document.body.append(box);go.forEach(f=>f())}
 const PLAN = (()=>{
   const PB = ["Morning","Afternoon","Evening"], IDS = Object.keys(BOOKS), CO = {"1":"#5b3fa8","2":"#0f766e","3":"#9a6a12","4":"#0e7490","5":"#15803d","6":"#a8402a","7":"#1e3a5f"};
   const root = $("v-plan"), esc = s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])), NUM = n=>n.toLocaleString("en-US"), many = (n,w)=>NUM(n)+" "+w+(n===1?"":"s");
@@ -9368,6 +9394,7 @@ const PLAN = (()=>{
   }
   /* missed = not done when its own end time has passed, or, with an automatic time, when the next part of the day has started. p = when it was put there: something planned for an hour that was already over has until the end of the day */
   const missed = (x,hs)=>{ if(x.done) return false; const D = new Date(x.d+"T00:00").getTime(), e = x.h!==undefined?x.to:Math.max(x.to,x.b<2?hs[x.b+1]:1440), end = D+e*6e4; return Date.now()>=((x.p||0)>=end?D+Math.max(e,1440)*6e4:end); };
+  const was = new Map(); let tapped = "";
   function all(){
     seen = {}; const p = read(), xs = Object.keys(p.i).filter(k=>okBox(p.i[k])).map(k=>{ const x = Object.assign({},p.i[k],{key:k}); x.n = count(x.s,x.k,x.c); x.done = x.x!==undefined?!!x.x:!x.f&&x.n.d>=x.n.t; return x; });
     const cf = conf(p.me), ys = timed(once(xs),cf); ys.forEach(x=>{ x.miss = missed(x,cf.hs); }); return ys.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.b-b.b||a.from-b.from||a.o-b.o||(a.key<b.key?-1:1));
@@ -9437,6 +9464,7 @@ const PLAN = (()=>{
     if(!m.hidden) $("pmsgt").textContent = NOTE?(NOTE.length>1?NOTE.length+" sets moved here from other days.":NOTE[0].name+" moved here from "+(NOTE[0].rec.d===now?"today":dLab(NOTE[0].rec.d,{weekday:"short",month:"short",day:"numeric"}))+"."):AT?"Tap sets to add them to "+dFull(AT.d)+", "+PB[AT.b].toLowerCase()+".":picks.length===1?fullName(unbid(picks[0]))+" picked. Pick more or tap a time.":picks.length+" sets picked. Now tap a time.";
     root.style.setProperty("--th",(narrow()?$("ptray").offsetHeight:0)+"px"); document.body.style.setProperty("--th",(narrow()?$("ptray").offsetHeight:0)+"px");
     if(fk){ const e = [...root.querySelectorAll("[data-fk]")].find(x=>x.dataset.fk===fk); if(e) e.focus({preventScroll:true}); }
+    { const w = planNews(was,L,tapped); tapped = ""; planParty(root,w,L,pgToast,d=>d===now?"today":"for "+dLab(d,{weekday:"long"})); }
     sig = mark(); PICK.paint();
   }
   const mark = ()=>all().filter(x=>x.miss).map(x=>x.key).join()+JSON.stringify([ahead(0),J("ptplan",{}),IDS.map(s=>J(BOOKS[s].keys.prog,{})),J("ptprog6",{}),J("ptprog6c",{}),pgGoal()].map(x=>JSON.stringify(x).length+":"+JSON.stringify(x).slice(-60)))+JSON.stringify(J("ptplan",{}));
@@ -9452,7 +9480,7 @@ const PLAN = (()=>{
     else if(a==="every"){ const c = B==="6"&&CH, L = all().filter(y=>y.d>=ahead(0)||y.done), ids = Object.keys(sizes(B,c)).filter(k=>!L.some(y=>y.s===B&&y.k===k&&!y.c===!c)).map(k=>bid(B,k,c)); if(AT) fly = putAll({picks:ids},AT.d,AT.b)&&from(); else{ const p = SEL&&SEL.picks||[], had = ids.every(t=>p.includes(t)); SEL = {picks:p.filter(t=>!ids.includes(t)).concat(had?[]:ids)}; } }
     else if(b&&b.dataset.new){ const id = b.dataset.new; if(AT) fly = putAll({picks:[id]},AT.d,AT.b)&&from(); else{ const p = SEL&&SEL.picks||[]; SEL = {picks:p.includes(id)?p.filter(t=>t!==id):p.concat(id)}; } }
     else if(a==="late"){ const now = ahead(0), xs = all(), has = new Set(xs.filter(y=>y.d===now).map(kind)); write(m=>xs.filter(y=>y.d<now&&!y.done).forEach(y=>{ const u = kind(y); if(has.has(u)) delete m.i[y.key]; else{ has.add(u); m.i[y.key].d = now; m.i[y.key].p = Date.now(); } })); W = 0; D = now; }
-    else if(a==="tick"&&x) write(m=>{ m.i[x.key].x = x.done?0:1; });
+    else if(a==="tick"&&x){ tapped = x.done?"":x.key; write(m=>{ m.i[x.key].x = x.done?0:1; }); }
     else if(a==="go"&&x){ SEL = null; return start(x); }
     else if(a==="auto"&&x) write(m=>{ const r = m.i[x.key]; delete r.h; delete r.m; r.b = x.b; r.p = Date.now(); });
     else if(a==="off"&&x){ SEL = null; off(x.key); }
@@ -9501,7 +9529,9 @@ const PLAN = (()=>{
     const r = el.querySelector(".allbtns"); xs.forEach(x=>{ const b = document.createElement("button"); b.type = "button"; b.className = "bk sm"+(x.done?" isdone":x.miss?" miss":""); b.innerHTML = '<span>'+(x.done?"✓ ":x.miss?'<small>Missed</small> ':'<small>'+clock1(x.from)+'</small> ')+esc(fullName(x))+'</span>'; b.setAttribute("aria-label",(x.done?"Done: ":"Start ")+fullName(x)); b.addEventListener("click",()=>{ const y = all().find(q=>q.key===x.key); if(y) start(y); }); r.append(b); });
     const go = document.createElement("button"); go.type = "button"; go.className = "bk sm pri"; go.textContent = xs.length?"Open planner":"Plan my day"; go.addEventListener("click",()=>xs.length||early?PICK.go("b"):show("plan")); r.append(go);
   }
-  return {draw,tick,home,all,put,start,ahead,read,write};
+  /* what was open when the page started, so finishing it from Home counts too */
+  const note = xs=>{ xs.forEach(x=>{ if(!was.has(x.key)) was.set(x.key,x.done); }); return xs; };
+  return {draw,tick,home,all,put,start,ahead,read,write,note};
 })();
 /* ---------- Planner of Topic Application: made from the one above, keep the two alike ---------- */
 const TPLAN = (()=>{
@@ -9535,6 +9565,7 @@ const TPLAN = (()=>{
   }
   /* missed = not done when its own end time has passed, or, with an automatic time, when the next part of the day has started. p = when it was put there: something planned for an hour that was already over has until the end of the day */
   const missed = (x,hs)=>{ if(x.done) return false; const D = new Date(x.d+"T00:00").getTime(), e = x.h!==undefined?x.to:Math.max(x.to,x.b<2?hs[x.b+1]:1440), end = D+e*6e4; return Date.now()>=((x.p||0)>=end?D+Math.max(e,1440)*6e4:end); };
+  const was = new Map(); let tapped = "";
   function all(){
     seen = {}; const p = read(), xs = Object.keys(p.i).filter(k=>okBox(p.i[k])).map(k=>{ const x = Object.assign({},p.i[k],{key:k}); x.n = count(x.s,x.k,x.c); x.done = x.x!==undefined?!!x.x:!x.f&&x.n.d>=x.n.t; return x; });
     const cf = conf(p.me), ys = timed(once(xs),cf); ys.forEach(x=>{ x.miss = missed(x,cf.hs); }); return ys.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.b-b.b||a.from-b.from||a.o-b.o||(a.key<b.key?-1:1));
@@ -9602,6 +9633,7 @@ const TPLAN = (()=>{
     if(!m.hidden) $("tpmsgt").textContent = NOTE?(NOTE.length>1?NOTE.length+" subjects moved here from other days.":NOTE[0].name+" moved here from "+(NOTE[0].rec.d===now?"today":dLab(NOTE[0].rec.d,{weekday:"short",month:"short",day:"numeric"}))+"."):AT?"Tap subjects to add them to "+dFull(AT.d)+", "+PB[AT.b].toLowerCase()+".":picks.length===1?fullName(unbid(picks[0]))+" picked. Pick more or tap a time.":picks.length+" subjects picked. Now tap a time.";
     root.style.setProperty("--th",(narrow()?$("tptray").offsetHeight:0)+"px"); document.body.style.setProperty("--th",(narrow()?$("tptray").offsetHeight:0)+"px");
     if(fk){ const e = [...root.querySelectorAll("[data-fk]")].find(x=>x.dataset.fk===fk); if(e) e.focus({preventScroll:true}); }
+    { const w = planNews(was,L,tapped); tapped = ""; planParty(root,w,L,pgToast,d=>d===now?"today":"for "+dLab(d,{weekday:"long"})); }
     sig = mark(); PICK.paint();
   }
   const mark = ()=>all().filter(x=>x.miss).map(x=>x.key).join()+JSON.stringify([ahead(0),J("pttplan",{}),Object.keys(TM).map(k=>J("ptprogT_"+k,0)),pgGoal()].map(x=>JSON.stringify(x).length+":"+JSON.stringify(x).slice(-60)))+JSON.stringify(J("pttplan",{}));
@@ -9616,7 +9648,7 @@ const TPLAN = (()=>{
     else if(a==="every"){ const c = B==="6"&&CH, L = all().filter(y=>y.d>=ahead(0)||y.done), ids = Object.keys(sizes(B,c)).filter(k=>!L.some(y=>y.s===B&&y.k===k&&!y.c===!c)).map(k=>bid(B,k,c)); if(AT) fly = putAll({picks:ids},AT.d,AT.b)&&from(); else{ const p = SEL&&SEL.picks||[], had = ids.every(t=>p.includes(t)); SEL = {picks:p.filter(t=>!ids.includes(t)).concat(had?[]:ids)}; } }
     else if(b&&b.dataset.new){ const id = b.dataset.new; if(AT) fly = putAll({picks:[id]},AT.d,AT.b)&&from(); else{ const p = SEL&&SEL.picks||[]; SEL = {picks:p.includes(id)?p.filter(t=>t!==id):p.concat(id)}; } }
     else if(a==="late"){ const now = ahead(0), xs = all(), has = new Set(xs.filter(y=>y.d===now).map(kind)); write(m=>xs.filter(y=>y.d<now&&!y.done).forEach(y=>{ const u = kind(y); if(has.has(u)) delete m.i[y.key]; else{ has.add(u); m.i[y.key].d = now; m.i[y.key].p = Date.now(); } })); W = 0; D = now; }
-    else if(a==="tick"&&x) write(m=>{ m.i[x.key].x = x.done?0:1; });
+    else if(a==="tick"&&x){ tapped = x.done?"":x.key; write(m=>{ m.i[x.key].x = x.done?0:1; }); }
     else if(a==="go"&&x){ SEL = null; return start(x); }
     else if(a==="auto"&&x) write(m=>{ const r = m.i[x.key]; delete r.h; delete r.m; r.b = x.b; r.p = Date.now(); });
     else if(a==="off"&&x){ SEL = null; off(x.key); }
@@ -9665,7 +9697,9 @@ const TPLAN = (()=>{
     const r = el.querySelector(".allbtns"); xs.forEach(x=>{ const b = document.createElement("button"); b.type = "button"; b.className = "bk sm"+(x.done?" isdone":x.miss?" miss":""); b.innerHTML = '<span>'+(x.done?"✓ ":x.miss?'<small>Missed</small> ':'<small>'+clock1(x.from)+'</small> ')+esc(fullName(x))+'</span>'; b.setAttribute("aria-label",(x.done?"Done: ":"Start ")+fullName(x)); b.addEventListener("click",()=>{ const y = all().find(q=>q.key===x.key); if(y) start(y); }); r.append(b); });
     const go = document.createElement("button"); go.type = "button"; go.className = "bk sm pri"; go.textContent = xs.length?"Open planner":"Plan my day"; go.addEventListener("click",()=>PICK.go("t")); r.append(go);
   }
-  return {draw,tick,home,all,put,start,ahead,read,write};
+  /* what was open when the page started, so finishing it from Home counts too */
+  const note = xs=>{ xs.forEach(x=>{ if(!was.has(x.key)) was.set(x.key,x.done); }); return xs; };
+  return {draw,tick,home,all,put,start,ahead,read,write,note};
 })();
 /* ---------- the Planner tab holds two planners: it asks which one, and remembers the answer ---------- */
 const PICK = (()=>{
@@ -9676,7 +9710,7 @@ const PICK = (()=>{
     qa("[data-pp]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.pp===p))); qa("[data-pn]").forEach(s=>{ s.textContent = t[s.dataset.pn]; s.classList.toggle("mi",/missed/.test(s.textContent)); }); badge();
   }
   /* the number on the Planner tab: missed boxes of both planners */
-  function badge(){ const n = PLAN.all().concat(TPLAN.all()).filter(x=>x.miss).length, b = document.querySelector('.nv[data-go="plan"]'); let e = b.querySelector(".nvb"); if(!e){ e = document.createElement("span"); e.className = "nvb"; e.setAttribute("aria-hidden","true"); b.append(e); } const v = n>9?"9+":String(n); if(e.hidden!==!n) e.hidden = !n; if(e.textContent!==v) e.textContent = v; if(n) b.setAttribute("aria-label","Planner, "+n+" missed"); else b.removeAttribute("aria-label"); }
+  function badge(){ const n = PLAN.note(PLAN.all()).concat(TPLAN.note(TPLAN.all())).filter(x=>x.miss).length, b = document.querySelector('.nv[data-go="plan"]'); let e = b.querySelector(".nvb"); if(!e){ e = document.createElement("span"); e.className = "nvb"; e.setAttribute("aria-hidden","true"); b.append(e); } const v = n>9?"9+":String(n); if(e.hidden!==!n) e.hidden = !n; if(e.textContent!==v) e.textContent = v; if(n) b.setAttribute("aria-label","Planner, "+n+" missed"); else b.removeAttribute("aria-label"); }
   setTimeout(badge,300);
   const go = p=>{ store.set("ptplanpick",p); show("plan"); };
   qa("[data-pp]").forEach(b=>b.addEventListener("click",e=>{ e.stopPropagation(); if(b.dataset.pp===now()) return; go(b.dataset.pp); const n = document.querySelector(".view.on [data-pp="+b.dataset.pp+"]"); if(n) n.focus({preventScroll:true}); }));
